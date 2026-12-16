@@ -12,5 +12,15 @@ type Settings struct {
 }
 
 // ValidateSettings returns problems as "settings.<field>: <message>".
-// TODO(worker B): implement.
-func ValidateSettings(s Settings) []string { return nil }
+func ValidateSettings(s Settings) []string {
+	var problems []string
+	if s.Layout != "" && s.Layout != "one_per_screen" {
+		problems = append(problems, "settings.layout: must be empty or one_per_screen")
+	}
+	for _, item := range []struct{ field, value string }{{"next_label", s.NextLabel}, {"back_label", s.BackLabel}, {"submit_label", s.SubmitLabel}} {
+		if len([]rune(item.value)) > 40 {
+			problems = append(problems, "settings."+item.field+": must be at most 40 characters")
+		}
+	}
+	return problems
+}
