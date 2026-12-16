@@ -30,13 +30,14 @@ type PublicForm struct {
 
 // FormSummary is the list view of a form, without its fields.
 type FormSummary struct {
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	FieldCount  int       `json:"field_count"`
-	Status      string    `json:"status"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID            string    `json:"id"`
+	Title         string    `json:"title"`
+	Description   string    `json:"description"`
+	FieldCount    int       `json:"field_count"`
+	Status        string    `json:"status"`
+	ResponseCount int       `json:"response_count"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 type FieldType string

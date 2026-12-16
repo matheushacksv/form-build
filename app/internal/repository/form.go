@@ -87,7 +87,8 @@ func (r *FormRepository) SetStatus(ctx context.Context, id, ownerID, status stri
 func (r *FormRepository) ListByOwner(ctx context.Context, ownerID string, limit, offset int) ([]models.FormSummary, error) {
 	rows, err := r.pool.Query(
 		ctx,
-		`SELECT id, title, description, jsonb_array_length(fields), status, created_at, updated_at
+		`SELECT id, title, description, jsonb_array_length(fields), status,
+			(SELECT count(*) FROM responses WHERE form_id = forms.id), created_at, updated_at
 		FROM forms
 		WHERE owner_id = $1
 		ORDER BY created_at DESC, id DESC
@@ -102,7 +103,7 @@ func (r *FormRepository) ListByOwner(ctx context.Context, ownerID string, limit,
 	forms := []models.FormSummary{}
 	for rows.Next() {
 		var f models.FormSummary
-		if err := rows.Scan(&f.ID, &f.Title, &f.Description, &f.FieldCount, &f.Status, &f.CreatedAt, &f.UpdatedAt); err != nil {
+		if err := rows.Scan(&f.ID, &f.Title, &f.Description, &f.FieldCount, &f.Status, &f.ResponseCount, &f.CreatedAt, &f.UpdatedAt); err != nil {
 			return nil, err
 		}
 		forms = append(forms, f)
