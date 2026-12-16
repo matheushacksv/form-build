@@ -9,6 +9,8 @@
 	} from '#lib/ending.ts';
 	import type { Field } from '#lib/forms.ts';
 	import { IMAGE_TYPES, uploadImage } from '#lib/uploads.ts';
+	import ConditionEditor from './ConditionEditor.svelte';
+	import { conditionSummary } from '#lib/forms.ts';
 
 	// TODO(worker D): conditional endings (endings, fields, variantProblems).
 	let {
@@ -32,11 +34,22 @@
 		variantProblems?: string[];
 		ontoggle: () => void;
 	} = $props();
-	void endings;
-	// svelte-ignore state_referenced_locally
-	void fields;
-	// svelte-ignore state_referenced_locally
-	void variantProblems;
+	let candidates = $derived(fields.filter((f) => f.type !== 'page'));
+	let expandedVariants = $state(new Set<number>());
+	function problemList(i: number) {
+		return variantProblems
+			.filter((p) => p.startsWith(`endings[${i}].`))
+			.map((p) =>
+				p
+					.replace(/^endings\[\d+\]\.ending\./, '')
+					.replace(/^endings\[\d+\]\.condition\./, 'Condição: ')
+			);
+	}
+	function move(i: number, delta: -1 | 1) {
+		const j = i + delta;
+		if (j < 0 || j >= endings.length) return;
+		[endings[i], endings[j]] = [endings[j], endings[i]];
+	}
 
 	let summary = $derived.by(() => {
 		if (ending.type === 'redirect')
@@ -92,6 +105,65 @@
 			? 'border-indigo-300'
 			: 'border-gray-200'}"
 >
+	{#each endings as variant, i (i)}
+		<section class="border-b p-4">
+			<button
+				type="button"
+				class="font-medium"
+				onclick={() =>
+					expandedVariants.has(i) ? expandedVariants.delete(i) : expandedVariants.add(i)}
+			>
+				Tela condicional {i + 1}: {conditionSummary(variant.condition ?? undefined, fields) ||
+					'Sem condição'}
+			</button>
+			<div class="float-right flex gap-2">
+				<button
+					type="button"
+					aria-label="Mover para cima"
+					disabled={i === 0}
+					onclick={() => move(i, -1)}
+				>
+					↑
+				</button>
+				<button
+					type="button"
+					aria-label="Mover para baixo"
+					disabled={i === endings.length - 1}
+					onclick={() => move(i, 1)}
+				>
+					↓
+				</button>
+				<button
+					type="button"
+					aria-label="Remover tela condicional"
+					onclick={() => endings.splice(i, 1)}
+				>
+					Remover
+				</button>
+			</div>
+			{#if expandedVariants.has(i)}
+				<ConditionEditor
+					bind:condition={variant.condition}
+					{candidates}
+					label="Mostrar esta tela quando…"
+				/>
+				<label class="block text-sm">
+					Título<input class="mt-1 w-full rounded border p-2" bind:value={variant.ending.title} />
+				</label>
+				{#each problemList(i) as p, pi (pi)}<p class="text-sm text-red-700">{p}</p>{/each}
+			{/if}
+		</section>
+	{/each}
+	<button
+		type="button"
+		class="m-4 text-indigo-700"
+		onclick={() => {
+			endings.push({ condition: { logic: 'all', rules: [] }, ending: {} });
+			expandedVariants.add(endings.length - 1);
+		}}
+	>
+		+ Tela condicional
+	</button>
 	<button
 		type="button"
 		onclick={ontoggle}
