@@ -1,0 +1,144 @@
+package models
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestEvaluateConditionOperators(t *testing.T) {
+	options := []Option{{Value: "yes"}, {Value: "no"}}
+	cases := []struct {
+		name          string
+		typ           FieldType
+		op            Operator
+		answer, value any
+		want          bool
+	}{
+		{"text equals", FieldShortText, OpEquals, "hello", "hello", true},
+		{"text not equals", FieldLongText, OpNotEquals, "hello", "no", true},
+		{"text contains insensitive", FieldEmail, OpContains, "A@B.COM", "a@b", true},
+		{"text not contains empty", FieldShortText, OpNotContains, "", "x", true},
+		{"text empty", FieldShortText, OpIsEmpty, nil, nil, true},
+		{"text not empty", FieldShortText, OpIsNotEmpty, "x", nil, true},
+		{"number equals", FieldNumber, OpEquals, float64(3), float64(3), true},
+		{"number not equals", FieldNumber, OpNotEquals, float64(3), float64(2), true},
+		{"number greater", FieldNumber, OpGreaterThan, float64(3), float64(2), true},
+		{"number less", FieldNumber, OpLessThan, float64(1), float64(2), true},
+		{"number empty", FieldNumber, OpIsEmpty, nil, nil, true},
+		{"number not empty", FieldNumber, OpIsNotEmpty, float64(1), nil, true},
+		{"date equals", FieldDate, OpEquals, "2026-01-01", "2026-01-01", true},
+		{"date not equals", FieldDate, OpNotEquals, "2026-01-01", "2026-01-02", true},
+		{"date greater", FieldDate, OpGreaterThan, "2026-01-02", "2026-01-01", true},
+		{"date less", FieldDate, OpLessThan, "2026-01-01", "2026-01-02", true},
+		{"date empty", FieldDate, OpIsEmpty, nil, nil, true},
+		{"date not empty", FieldDate, OpIsNotEmpty, "2026-01-01", nil, true},
+		{"single equals", FieldSingleChoice, OpEquals, "yes", "yes", true},
+		{"single not equals", FieldSingleChoice, OpNotEquals, "no", "yes", true},
+		{"single empty", FieldSingleChoice, OpIsEmpty, nil, nil, true},
+		{"single not empty", FieldSingleChoice, OpIsNotEmpty, "yes", nil, true},
+		{"multiple contains", FieldMultipleChoice, OpContains, []any{"yes", "no"}, "no", true},
+		{"multiple not contains", FieldMultipleChoice, OpNotContains, []any{"yes"}, "no", true},
+		{"multiple empty", FieldMultipleChoice, OpIsEmpty, []any{}, nil, true},
+		{"multiple not empty", FieldMultipleChoice, OpIsNotEmpty, []any{"yes"}, nil, true},
+		{"checkbox equals", FieldCheckbox, OpEquals, true, true, true},
+		{"checkbox not equals", FieldCheckbox, OpNotEquals, false, true, true},
+	}
+	_ = options
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := EvaluateCondition(&Condition{Logic: LogicAll, Rules: []Rule{{Field: "a", Operator: tc.op, Value: tc.value}}}, map[string]any{"a": tc.answer})
+			if got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEvaluateConditionLogicAndWrongTypes(t *testing.T) {
+	rules := []Rule{{Field: "a", Operator: OpEquals, Value: "x"}, {Field: "b", Operator: OpEquals, Value: "y"}}
+	answers := map[string]any{"a": "x", "b": "n"}
+	if !EvaluateCondition(nil, nil) || !EvaluateCondition(&Condition{Logic: LogicAny, Rules: rules}, answers) || EvaluateCondition(&Condition{Logic: LogicAll, Rules: rules}, answers) {
+		t.Fatal("nil/all/any logic mismatch")
+	}
+	if EvaluateCondition(&Condition{Logic: LogicAll, Rules: []Rule{{Field: "a", Operator: OpEquals, Value: float64(1)}}}, answers) {
+		t.Fatal("wrong answer type matched")
+	}
+	if EvaluateCondition(&Condition{Logic: LogicAll, Rules: []Rule{{Field: "missing", Operator: OpNotEquals, Value: "x"}}}, nil) != true {
+		t.Fatal("empty non-checkbox not_equals should be true")
+	}
+	if EvaluateCondition(&Condition{Logic: LogicAll, Rules: []Rule{{Field: "missing", Operator: OpGreaterThan, Value: float64(0)}}}, nil) {
+		t.Fatal("empty greater_than should be false")
+	}
+}
+
+func TestValidateAnswersConditionsAndHidden(t *testing.T) {
+	fields := []Field{
+		{ID: "a", Type: FieldCheckbox},
+		{ID: "b", Type: FieldShortText, Required: true, Condition: &Condition{Logic: LogicAll, Rules: []Rule{{Field: "a", Operator: OpEquals, Value: true}}}},
+		{ID: "c", Type: FieldShortText, Required: true, Condition: &Condition{Logic: LogicAll, Rules: []Rule{{Field: "b", Operator: OpIsNotEmpty}}}},
+	}
+	clean, errs := ValidateAnswers(fields, map[string]any{"a": false, "b": "hidden", "c": "hidden", "extra": 1})
+	if len(errs) != 1 || errs[0] != "answers.extra: unknown field" || len(clean) != 0 {
+		t.Fatalf("clean=%v errs=%v", clean, errs)
+	}
+	clean, errs = ValidateAnswers(fields, map[string]any{"a": true, "b": "visible", "c": "shown"})
+	if len(errs) != 0 || len(clean) != 3 {
+		t.Fatalf("clean=%v errs=%v", clean, errs)
+	}
+}
+
+func TestValidateAnswersTypesAndLimits(t *testing.T) {
+	minLen, maxLen := 2, 3
+	min, max := float64(1), float64(5)
+	choice := []Option{{Value: "x"}, {Value: "y"}}
+	cases := []struct {
+		name   string
+		field  Field
+		answer any
+		want   string
+	}{
+		{"text type", Field{ID: "f", Type: FieldShortText}, float64(2), "invalid value"},
+		{"email invalid", Field{ID: "f", Type: FieldEmail}, "bad", "invalid value"},
+		{"number type", Field{ID: "f", Type: FieldNumber}, "2", "invalid value"},
+		{"number min", Field{ID: "f", Type: FieldNumber, Min: &min}, float64(0), "must be >= 1"},
+		{"number max", Field{ID: "f", Type: FieldNumber, Max: &max}, float64(6), "must be <= 5"},
+		{"date invalid", Field{ID: "f", Type: FieldDate}, "2026-02-30", "invalid value"},
+		{"single type", Field{ID: "f", Type: FieldSingleChoice, Options: choice}, []any{"x"}, "invalid value"},
+		{"single option", Field{ID: "f", Type: FieldSingleChoice, Options: choice}, "z", "invalid value"},
+		{"multiple type", Field{ID: "f", Type: FieldMultipleChoice, Options: choice}, "x", "invalid value"},
+		{"multiple duplicate", Field{ID: "f", Type: FieldMultipleChoice, Options: choice}, []any{"x", "x"}, "invalid value"},
+		{"multiple option", Field{ID: "f", Type: FieldMultipleChoice, Options: choice}, []any{"z"}, "invalid value"},
+		{"checkbox type", Field{ID: "f", Type: FieldCheckbox}, "true", "invalid value"},
+		{"length min", Field{ID: "f", Type: FieldShortText, MinLength: &minLen}, "a", "at least 2"},
+		{"length max", Field{ID: "f", Type: FieldShortText, MaxLength: &maxLen}, "abcd", "at most 3"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, errs := ValidateAnswers([]Field{tc.field}, map[string]any{"f": tc.answer})
+			if !strings.Contains(strings.Join(errs, "\n"), tc.want) {
+				t.Fatalf("want %q in %v", tc.want, errs)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		typ    FieldType
+		length int
+	}{{FieldShortText, 1001}, {FieldEmail, 1001}, {FieldLongText, 10001}} {
+		_, errs := ValidateAnswers([]Field{{ID: "f", Type: tc.typ}}, map[string]any{"f": strings.Repeat("a", tc.length)})
+		if len(errs) == 0 {
+			t.Errorf("%s default cap not enforced", tc.typ)
+		}
+	}
+}
+
+func TestValidateAnswersRequiredAndEmail(t *testing.T) {
+	fields := []Field{{ID: "required", Type: FieldShortText, Required: true}, {ID: "check", Type: FieldCheckbox, Required: true}, {ID: "email", Type: FieldEmail}}
+	clean, errs := ValidateAnswers(fields, map[string]any{"required": "", "check": false, "email": "a@example.com"})
+	if len(errs) != 2 || len(clean) != 1 || clean["email"] != "a@example.com" {
+		t.Fatalf("clean=%v errs=%v", clean, errs)
+	}
+	_, errs = ValidateAnswers([]Field{{ID: "email", Type: FieldEmail}}, map[string]any{"email": "Name <a@example.com>"})
+	if len(errs) == 0 {
+		t.Fatal("display name email should be rejected")
+	}
+}
