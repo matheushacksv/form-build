@@ -1,7 +1,8 @@
 // Confirmation screen shown after submitting (models.Ending in app/internal/models/ending.go).
 
 import type { Answers } from './conditions.ts';
-import type { Condition, Field } from './forms.ts';
+import { needsValue, type Condition, type Field } from './forms.ts';
+import { evaluateCondition, visibleFieldIds } from './conditions.ts';
 
 export type EndingType = 'message' | 'redirect';
 
@@ -22,14 +23,13 @@ export interface Ending {
 
 /** Conditional confirmation screen (models.EndingVariant): first matching variant wins. */
 export interface EndingVariant {
-	condition: Condition | null;
+	condition: Condition | undefined;
 	ending: Ending;
 }
 
 /**
  * The ending to show for these answers: the first variant whose condition
  * matches, else the default ending.
- * TODO(worker D): implement; this stub always returns the default.
  */
 export function pickEnding(
 	defaultEnding: Ending,
@@ -37,15 +37,35 @@ export function pickEnding(
 	fields: Field[],
 	answers: Answers
 ): Ending {
-	void variants;
-	void fields;
-	void answers;
+	const visible = visibleFieldIds(fields, answers);
+	const cleanAnswers: Answers = {};
+	for (const field of fields)
+		if (visible.has(field.id) && answers[field.id] !== undefined)
+			cleanAnswers[field.id] = answers[field.id];
+	for (const variant of variants)
+		if (variant.condition && evaluateCondition(variant.condition, cleanAnswers))
+			return variant.ending;
 	return defaultEnding;
 }
 
-/** API payload for conditional endings. TODO(worker D): refine if needed. */
+/** API payload for conditional endings. */
 export function cleanEndingVariants(variants: EndingVariant[]): EndingVariant[] {
-	return variants.map((v) => ({ condition: v.condition, ending: cleanEnding(v.ending) }));
+	return variants.map((v) => ({
+		condition:
+			v.condition && v.condition.rules.length
+				? {
+						logic: v.condition.logic,
+						rules: v.condition.rules
+							.filter((r) => !!r.field)
+							.map((r) =>
+								needsValue(r.operator)
+									? { field: r.field, operator: r.operator, value: r.value }
+									: { field: r.field, operator: r.operator }
+							)
+					}
+				: undefined,
+		ending: cleanEnding(v.ending)
+	}));
 }
 
 /** Builds the API payload: trims text and drops what the chosen type does not use. */
