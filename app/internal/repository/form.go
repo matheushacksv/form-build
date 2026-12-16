@@ -11,15 +11,18 @@ import (
 
 // formSelect reads a form plus whether its working copy differs from the
 // latest published version (jsonb <> compares semantically).
-const formSelect = `SELECT f.id, f.owner_id, f.title, f.description, f.fields, f.ending, f.status,
+const formSelect = `SELECT f.id, f.owner_id, f.title, f.description, f.fields, f.ending,
+		f.theme, f.welcome, f.settings, f.endings, f.status,
 		f.published_at, f.published_version,
 		(v.id IS NOT NULL AND (v.title <> f.title OR v.description <> f.description
-			OR v.fields <> f.fields OR v.ending <> f.ending)),
+			OR v.fields <> f.fields OR v.ending <> f.ending OR v.theme <> f.theme
+			OR v.welcome <> f.welcome OR v.settings <> f.settings OR v.endings <> f.endings)),
 		f.created_at, f.updated_at
 	FROM forms f
 	LEFT JOIN form_versions v ON v.form_id = f.id AND v.version = f.published_version`
 
-const versionColumns = `v.id, v.form_id, v.version, v.title, v.description, v.fields, v.ending, v.published_at`
+const versionColumns = `v.id, v.form_id, v.version, v.title, v.description, v.fields, v.ending,
+	v.theme, v.welcome, v.settings, v.endings, v.published_at`
 
 type FormRepository struct {
 	pool *pgxpool.Pool
@@ -31,7 +34,8 @@ func NewFormRepository(pool *pgxpool.Pool) *FormRepository {
 
 func scanForm(row pgx.Row) (*models.Form, error) {
 	f := &models.Form{}
-	err := row.Scan(&f.ID, &f.OwnerID, &f.Title, &f.Description, &f.Fields, &f.Ending, &f.Status,
+	err := row.Scan(&f.ID, &f.OwnerID, &f.Title, &f.Description, &f.Fields, &f.Ending,
+		&f.Theme, &f.Welcome, &f.Settings, &f.Endings, &f.Status,
 		&f.PublishedAt, &f.PublishedVersion, &f.HasUnpublishedChanges, &f.CreatedAt, &f.UpdatedAt)
 	if err != nil {
 		return nil, mapError(err)
@@ -42,7 +46,8 @@ func scanForm(row pgx.Row) (*models.Form, error) {
 
 func scanVersion(row pgx.Row) (*models.FormVersion, error) {
 	v := &models.FormVersion{}
-	err := row.Scan(&v.ID, &v.FormID, &v.Version, &v.Title, &v.Description, &v.Fields, &v.Ending, &v.PublishedAt)
+	err := row.Scan(&v.ID, &v.FormID, &v.Version, &v.Title, &v.Description, &v.Fields, &v.Ending,
+		&v.Theme, &v.Welcome, &v.Settings, &v.Endings, &v.PublishedAt)
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -52,10 +57,10 @@ func scanVersion(row pgx.Row) (*models.FormVersion, error) {
 func (r *FormRepository) Create(ctx context.Context, f *models.Form) error {
 	err := r.pool.QueryRow(
 		ctx,
-		`INSERT INTO forms (owner_id, title, description, fields, ending)
-		VALUES ($1, $2, $3, $4, $5)
+		`INSERT INTO forms (owner_id, title, description, fields, ending, theme, welcome, settings, endings)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING id, status, published_at, published_version, created_at, updated_at`,
-		f.OwnerID, f.Title, f.Description, f.Fields, f.Ending,
+		f.OwnerID, f.Title, f.Description, f.Fields, f.Ending, f.Theme, f.Welcome, f.Settings, f.Endings,
 	).Scan(&f.ID, &f.Status, &f.PublishedAt, &f.PublishedVersion, &f.CreatedAt, &f.UpdatedAt)
 	return mapError(err)
 }
@@ -92,14 +97,15 @@ func (r *FormRepository) ListByOwner(ctx context.Context, ownerID string, limit,
 	return forms, rows.Err()
 }
 
-// Update replaces the working copy (title, description, fields, ending) of an owned form.
+// Update replaces the working copy (everything but status) of an owned form.
 // Published versions are never touched, so this is allowed in any status.
 func (r *FormRepository) Update(ctx context.Context, f *models.Form) (*models.Form, error) {
 	tag, err := r.pool.Exec(
 		ctx,
-		`UPDATE forms SET title = $3, description = $4, fields = $5, ending = $6, updated_at = now()
+		`UPDATE forms SET title = $3, description = $4, fields = $5, ending = $6,
+			theme = $7, welcome = $8, settings = $9, endings = $10, updated_at = now()
 		WHERE id = $1 AND owner_id = $2`,
-		f.ID, f.OwnerID, f.Title, f.Description, f.Fields, f.Ending,
+		f.ID, f.OwnerID, f.Title, f.Description, f.Fields, f.Ending, f.Theme, f.Welcome, f.Settings, f.Endings,
 	)
 	if err != nil {
 		return nil, mapError(err)
@@ -143,8 +149,8 @@ func (r *FormRepository) Publish(ctx context.Context, id, ownerID string) (*mode
 		}
 		if _, err := tx.Exec(
 			ctx,
-			`INSERT INTO form_versions (form_id, version, title, description, fields, ending)
-			SELECT id, $2, title, description, fields, ending FROM forms WHERE id = $1`,
+			`INSERT INTO form_versions (form_id, version, title, description, fields, ending, theme, welcome, settings, endings)
+			SELECT id, $2, title, description, fields, ending, theme, welcome, settings, endings FROM forms WHERE id = $1`,
 			id, next,
 		); err != nil {
 			return nil, fmt.Errorf("insert version: %w", err)
@@ -219,7 +225,8 @@ func (r *FormRepository) ListVersions(ctx context.Context, formID string) ([]mod
 	out := []models.FormVersion{}
 	for rows.Next() {
 		var v models.FormVersion
-		if err := rows.Scan(&v.ID, &v.FormID, &v.Version, &v.Title, &v.Description, &v.Fields, &v.Ending, &v.PublishedAt, &v.ResponseCount); err != nil {
+		if err := rows.Scan(&v.ID, &v.FormID, &v.Version, &v.Title, &v.Description, &v.Fields, &v.Ending,
+			&v.Theme, &v.Welcome, &v.Settings, &v.Endings, &v.PublishedAt, &v.ResponseCount); err != nil {
 			return nil, err
 		}
 		out = append(out, v)

@@ -1,6 +1,7 @@
 // Types and helpers mirroring the Go API (app/internal/models/form.go).
 
-import type { Ending } from './ending.ts';
+import type { Theme, Welcome, Settings } from './design.ts';
+import type { Ending, EndingVariant } from './ending.ts';
 
 export type FieldType =
 	| 'short_text'
@@ -70,6 +71,10 @@ export interface Form {
 	description: string;
 	fields: Field[];
 	ending: Ending;
+	theme: Theme;
+	welcome: Welcome;
+	settings: Settings;
+	endings: EndingVariant[];
 	status: FormStatus;
 	published_at: string | null;
 	/** Latest published version; null if never published. */
@@ -90,6 +95,10 @@ export interface FormVersion {
 	description: string;
 	fields: Field[];
 	ending: Ending;
+	theme: Theme;
+	welcome: Welcome;
+	settings: Settings;
+	endings: EndingVariant[];
 	published_at: string;
 	response_count: number;
 }

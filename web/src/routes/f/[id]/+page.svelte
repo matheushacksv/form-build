@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { ApiError, api } from '#lib/api.ts';
-	import EndingScreen from '#lib/components/EndingScreen.svelte';
-	import PagedForm from '#lib/components/PagedForm.svelte';
+	import FormRunner from '#lib/components/FormRunner.svelte';
+	import type { Stage } from '#lib/runner.ts';
 	import type { Answers } from '#lib/conditions.ts';
+	import { hiddenAnswersFromUrl } from '#lib/pipe.ts';
 	import { answerErrors, buildSubmission, clientErrors, type PublicForm } from '#lib/responses.ts';
 
 	let form = $state<PublicForm | null>(null);
@@ -12,7 +13,7 @@
 	let errors = $state<Record<string, string>>({});
 	let generalError = $state('');
 	let sending = $state(false);
-	let sent = $state(false);
+	let stage = $state<Stage>('form');
 	// Bumped to restart the form (first page, fresh state) after "send another".
 	let runKey = $state(0);
 
@@ -20,7 +21,11 @@
 		const id = page.params.id;
 		if (!id) return;
 		api<PublicForm>(`/public/forms/${id}`)
-			.then((f) => (form = f))
+			.then((f) => {
+				form = f;
+				answers = hiddenAnswersFromUrl(f.fields, page.url.searchParams);
+				stage = f.welcome.enabled ? 'welcome' : 'form';
+			})
 			.catch((err: unknown) => {
 				loadError =
 					err instanceof ApiError && err.status === 404
@@ -48,7 +53,7 @@
 					version: form.version
 				})
 			});
-			sent = true;
+			stage = 'ending';
 			window.scrollTo({ top: 0 });
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 422) {
@@ -77,55 +82,40 @@
 	}
 
 	function answerAgain() {
-		answers = {};
+		if (!form) return;
+		answers = hiddenAnswersFromUrl(form.fields, page.url.searchParams);
 		errors = {};
 		generalError = '';
-		sent = false;
+		stage = form.welcome.enabled ? 'welcome' : 'form';
 		runKey++;
 	}
 </script>
 
 <svelte:head><title>{form?.title ?? 'Formulário'}</title></svelte:head>
 
-<main class="min-h-screen bg-gray-50 px-4 py-10">
-	<div class="mx-auto max-w-2xl">
-		{#if loadError}
-			<div class="rounded-xl border border-gray-200 bg-white p-8 text-center shadow-sm">
-				<p class="text-gray-700">{loadError}</p>
-			</div>
-		{:else if !form}
-			<p class="text-center text-gray-500">Carregando…</p>
-		{:else if sent}
-			<div class="rounded-xl border border-gray-200 bg-white p-8 shadow-sm">
-				<EndingScreen ending={form.ending} formTitle={form.title} onanother={answerAgain} />
-			</div>
-		{:else}
-			<div class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
-				<h1 class="text-2xl font-semibold text-gray-900">{form.title}</h1>
-				{#if form.description}
-					<p class="mt-2 whitespace-pre-line text-gray-600">{form.description}</p>
-				{/if}
-				<p class="mt-4 mb-8 text-sm text-gray-500">
-					<span class="text-red-600">*</span> Obrigatória
-				</p>
-
-				{#if generalError}
-					<p role="alert" class="mb-6 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-						{generalError}
-					</p>
-				{/if}
-
-				{#key runKey}
-					<PagedForm
-						fields={form.fields}
-						bind:answers
-						{errors}
-						disabled={sending}
-						submitting={sending}
-						onsubmit={submit}
-					/>
-				{/key}
-			</div>
-		{/if}
-	</div>
-</main>
+{#if form}
+	{#key runKey}
+		<FormRunner
+			{form}
+			bind:answers
+			bind:stage
+			{errors}
+			{generalError}
+			submitting={sending}
+			onsubmit={submit}
+			onrestart={answerAgain}
+		/>
+	{/key}
+{:else}
+	<main class="min-h-screen bg-gray-50 px-4 py-10">
+		<div class="mx-auto max-w-2xl">
+			{#if loadError}
+				<div class="rounded-xl border border-gray-200 bg-white p-8 text-center shadow-sm">
+					<p class="text-gray-700">{loadError}</p>
+				</div>
+			{:else}
+				<p class="text-center text-gray-500">Carregando…</p>
+			{/if}
+		</div>
+	</main>
+{/if}

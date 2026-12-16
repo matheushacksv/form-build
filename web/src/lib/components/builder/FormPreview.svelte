@@ -1,24 +1,17 @@
 <script lang="ts">
 	import type { Answers } from '#lib/conditions.ts';
-	import type { Ending } from '#lib/ending.ts';
-	import type { Field } from '#lib/forms.ts';
 	import { clientErrors } from '#lib/responses.ts';
-	import EndingScreen from '../EndingScreen.svelte';
-	import PagedForm from '../PagedForm.svelte';
+	import type { RunnerForm, Stage } from '#lib/runner.ts';
+	import FormRunner from '../FormRunner.svelte';
 
 	let {
-		title,
-		description,
-		fields,
-		ending,
+		form,
 		screen = $bindable('form')
 	}: {
-		title: string;
-		description: string;
-		fields: Field[];
-		ending: Ending;
-		/** Which screen is shown; the editor switches to 'ending' while editing it. */
-		screen?: 'form' | 'ending';
+		/** Cleaned working copy (same shape as the public form). */
+		form: RunnerForm;
+		/** Shown screen; the editor switches it while a related card is open. */
+		screen?: Stage;
 	} = $props();
 
 	let answers = $state<Answers>({});
@@ -29,65 +22,60 @@
 	function reset() {
 		answers = {};
 		errors = {};
-		screen = 'form';
+		screen = form.welcome.enabled ? 'welcome' : 'form';
 		runKey++;
 	}
 
 	// Runs the same checks as the public page, then shows the ending (nothing is sent).
 	function submit() {
-		errors = clientErrors(fields, answers);
+		errors = clientErrors(form.fields, answers);
 		if (Object.keys(errors).length === 0) screen = 'ending';
 	}
 
-	const tabClass = (active: boolean) =>
-		`rounded-md px-2.5 py-0.5 ${active ? 'bg-white shadow-sm' : 'text-gray-600'}`;
+	let tabs = $derived<[Stage, string][]>([
+		...(form.welcome.enabled ? [['welcome', 'Boas-vindas'] as [Stage, string]] : []),
+		['form', 'Formulário'],
+		['ending', 'Tela final']
+	]);
+
+	// Disabling the welcome screen while it is shown falls back to the form.
+	$effect(() => {
+		if (screen === 'welcome' && !form.welcome.enabled) screen = 'form';
+	});
 </script>
 
-<div class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-	<div class="mb-4 flex items-center justify-between gap-2 text-sm">
-		<div
-			class="flex rounded-lg bg-gray-100 p-0.5"
-			role="tablist"
-			aria-label="Tela da pré-visualização"
-		>
+<div class="mb-3 flex items-center justify-between gap-2 text-sm">
+	<div
+		class="flex rounded-lg bg-gray-100 p-0.5"
+		role="tablist"
+		aria-label="Tela da pré-visualização"
+	>
+		{#each tabs as [key, label] (key)}
 			<button
 				role="tab"
-				aria-selected={screen === 'form'}
-				class={tabClass(screen === 'form')}
-				onclick={() => (screen = 'form')}
+				aria-selected={screen === key}
+				class="rounded-md px-2.5 py-0.5 {screen === key ? 'bg-white shadow-sm' : 'text-gray-600'}"
+				onclick={() => (screen = key)}
 			>
-				Formulário
+				{label}
 			</button>
-			<button
-				role="tab"
-				aria-selected={screen === 'ending'}
-				class={tabClass(screen === 'ending')}
-				onclick={() => (screen = 'ending')}
-			>
-				Tela final
-			</button>
-		</div>
-		<button type="button" onclick={reset} class="shrink-0 text-gray-500 hover:text-gray-800">
-			Recomeçar
-		</button>
+		{/each}
 	</div>
-
-	{#if screen === 'ending'}
-		<div class="py-4">
-			<EndingScreen {ending} formTitle={title || 'Sem título'} preview onanother={reset} />
-		</div>
-	{:else}
-		<div class="mb-6">
-			<h2 class="text-xl font-semibold text-gray-900">{title || 'Sem título'}</h2>
-			{#if description}<p class="mt-1 whitespace-pre-line text-gray-600">{description}</p>{/if}
-		</div>
-
-		{#key runKey}
-			<PagedForm {fields} bind:answers {errors} onsubmit={submit} />
-		{/key}
-	{/if}
-
-	<p class="mt-6 border-t border-gray-100 pt-4 text-xs text-gray-400">
-		Pré-visualização: as respostas aqui não são enviadas.
-	</p>
+	<button type="button" onclick={reset} class="shrink-0 text-gray-500 hover:text-gray-800">
+		Recomeçar
+	</button>
 </div>
+
+{#key runKey}
+	<FormRunner
+		{form}
+		bind:answers
+		bind:stage={screen}
+		{errors}
+		preview
+		onsubmit={submit}
+		onrestart={reset}
+	/>
+{/key}
+
+<p class="mt-3 text-xs text-gray-400">Pré-visualização: as respostas aqui não são enviadas.</p>

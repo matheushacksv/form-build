@@ -17,10 +17,14 @@ const maxFormBodyBytes = 1 << 20 // 1 MiB
 // formRequest is the body for both create (POST) and full replace (PUT).
 type formRequest struct {
 	// Title may be empty while drafting; ValidateForm requires it to publish.
-	Title       string         `json:"title" binding:"max=200"`
-	Description string         `json:"description" binding:"max=2000"`
-	Fields      []models.Field `json:"fields"`
-	Ending      models.Ending  `json:"ending"`
+	Title       string                 `json:"title" binding:"max=200"`
+	Description string                 `json:"description" binding:"max=2000"`
+	Fields      []models.Field         `json:"fields"`
+	Ending      models.Ending          `json:"ending"`
+	Theme       models.Theme           `json:"theme"`
+	Welcome     models.Welcome         `json:"welcome"`
+	Settings    models.Settings        `json:"settings"`
+	Endings     []models.EndingVariant `json:"endings"`
 }
 
 // bindForm parses the body, writing 400/422 on failure. Only hard limits are
@@ -35,6 +39,14 @@ func bindForm(c *gin.Context) (*formRequest, bool) {
 	}
 	if req.Fields == nil {
 		req.Fields = []models.Field{}
+	}
+	if req.Endings == nil {
+		req.Endings = []models.EndingVariant{}
+	}
+	if len(req.Endings) > models.MaxEndingVariants {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "invalid form definition",
+			"details": []string{fmt.Sprintf("endings: at most %d endings allowed", models.MaxEndingVariants)}})
+		return nil, false
 	}
 	if len(req.Fields) > models.MaxFields {
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "invalid form definition",
@@ -57,6 +69,10 @@ func CreateForm(repo *repository.FormRepository) gin.HandlerFunc {
 			Description: req.Description,
 			Fields:      req.Fields,
 			Ending:      req.Ending,
+			Theme:       req.Theme,
+			Welcome:     req.Welcome,
+			Settings:    req.Settings,
+			Endings:     req.Endings,
 		}
 		if err := repo.Create(c.Request.Context(), form); err != nil {
 			respondFormError(c, "create form", err)
@@ -110,6 +126,10 @@ func UpdateForm(repo *repository.FormRepository) gin.HandlerFunc {
 			Description: req.Description,
 			Fields:      req.Fields,
 			Ending:      req.Ending,
+			Theme:       req.Theme,
+			Welcome:     req.Welcome,
+			Settings:    req.Settings,
+			Endings:     req.Endings,
 		})
 		if err != nil {
 			respondFormError(c, "update form", err)
@@ -175,6 +195,10 @@ func GetPublicForm(repo *repository.FormRepository) gin.HandlerFunc {
 			Description: v.Description,
 			Fields:      v.Fields,
 			Ending:      v.Ending,
+			Theme:       v.Theme,
+			Welcome:     v.Welcome,
+			Settings:    v.Settings,
+			Endings:     v.Endings,
 		})
 	}
 }

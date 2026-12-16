@@ -1,5 +1,6 @@
 import { isEmptyAnswer, visibleFieldIds, type Answer, type Answers } from './conditions.ts';
-import type { Ending } from './ending.ts';
+import type { Theme, Welcome, Settings } from './design.ts';
+import type { Ending, EndingVariant } from './ending.ts';
 import type { Field } from './forms.ts';
 import { formatPhone, phoneError } from './phone.ts';
 
@@ -10,6 +11,10 @@ export interface PublicForm {
 	description: string;
 	fields: Field[];
 	ending: Ending;
+	theme: Theme;
+	welcome: Welcome;
+	settings: Settings;
+	endings: EndingVariant[];
 }
 
 export interface FormResponse {

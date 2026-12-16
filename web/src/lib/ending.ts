@@ -1,5 +1,8 @@
 // Confirmation screen shown after submitting (models.Ending in app/internal/models/ending.go).
 
+import type { Answers } from './conditions.ts';
+import type { Condition, Field } from './forms.ts';
+
 export type EndingType = 'message' | 'redirect';
 
 export interface Ending {
@@ -15,6 +18,34 @@ export interface Ending {
 	button_url?: string;
 	hide_submit_another?: boolean;
 	redirect_url?: string;
+}
+
+/** Conditional confirmation screen (models.EndingVariant): first matching variant wins. */
+export interface EndingVariant {
+	condition: Condition | null;
+	ending: Ending;
+}
+
+/**
+ * The ending to show for these answers: the first variant whose condition
+ * matches, else the default ending.
+ * TODO(worker D): implement; this stub always returns the default.
+ */
+export function pickEnding(
+	defaultEnding: Ending,
+	variants: EndingVariant[],
+	fields: Field[],
+	answers: Answers
+): Ending {
+	void variants;
+	void fields;
+	void answers;
+	return defaultEnding;
+}
+
+/** API payload for conditional endings. TODO(worker D): refine if needed. */
+export function cleanEndingVariants(variants: EndingVariant[]): EndingVariant[] {
+	return variants.map((v) => ({ condition: v.condition, ending: cleanEnding(v.ending) }));
 }
 
 /** Builds the API payload: trims text and drops what the chosen type does not use. */

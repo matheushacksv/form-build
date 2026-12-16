@@ -1,3 +1,17 @@
 @import 'tailwindcss';
 @plugin '@tailwindcss/forms';
 @plugin '@tailwindcss/typography';
+
+/*
+ * Theme contract for the public form (and its preview). ThemeFrame sets these on
+ * its root from the form theme; components read them through Tailwind arbitrary
+ * values, e.g. bg-(--fb-primary) text-(--fb-on-primary) rounded-(--fb-radius).
+ */
+:root {
+	--fb-primary: #4f46e5; /* indigo-600: buttons, progress, focus */
+	--fb-primary-hover: #4338ca; /* indigo-700 */
+	--fb-on-primary: #ffffff; /* text on primary */
+	--fb-radius: 0.5rem; /* buttons and inputs */
+	--fb-card-radius: 0.75rem; /* the form card */
+	--fb-font: inherit;
+}

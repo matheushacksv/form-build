@@ -9,7 +9,25 @@
 	import PageEditor from '#lib/components/builder/PageEditor.svelte';
 	import EndingEditor from '#lib/components/builder/EndingEditor.svelte';
 	import ResponsesTab from '#lib/components/builder/ResponsesTab.svelte';
-	import { cleanEnding, splitEndingProblems, type Ending } from '#lib/ending.ts';
+	import SettingsEditor from '#lib/components/builder/SettingsEditor.svelte';
+	import ThemeEditor from '#lib/components/builder/ThemeEditor.svelte';
+	import WelcomeEditor from '#lib/components/builder/WelcomeEditor.svelte';
+	import type { RunnerForm, Stage } from '#lib/runner.ts';
+	import {
+		cleanSettings,
+		cleanTheme,
+		cleanWelcome,
+		type Settings,
+		type Theme,
+		type Welcome
+	} from '#lib/design.ts';
+	import {
+		cleanEnding,
+		cleanEndingVariants,
+		splitEndingProblems,
+		type Ending,
+		type EndingVariant
+	} from '#lib/ending.ts';
 	import {
 		FIELD_TYPES,
 		STATUS_LABEL,
@@ -34,6 +52,12 @@
 	let description = $state('');
 	let fields = $state<EditorField[]>([]);
 	let ending = $state<Ending>({});
+	let endings = $state<EndingVariant[]>([]);
+	let theme = $state<Theme>({});
+	let welcome = $state<Welcome>({});
+	let settings = $state<Settings>({});
+	// Left column: questions or design (theme, welcome, navigation).
+	let section = $state<'questions' | 'design'>('questions');
 	// Open card: a field's _key, ENDING_KEY for the confirmation screen, or null.
 	const ENDING_KEY = 'ending';
 
@@ -50,7 +74,11 @@
 		title: title.trim(),
 		description: description.trim(),
 		fields: fields.map(cleanField),
-		ending: cleanEnding(ending)
+		ending: cleanEnding(ending),
+		endings: cleanEndingVariants(endings),
+		theme: cleanTheme(theme),
+		welcome: cleanWelcome(welcome),
+		settings: cleanSettings(settings)
 	});
 
 	let cleanFields = $derived(fields.map(cleanField));
@@ -76,14 +104,35 @@
 	let problems = $derived(groupFieldErrors(form?.problems ?? []));
 	let endingSplit = $derived(splitEndingProblems(problems.other));
 	// The preview follows the card being edited: the ending card shows the final screen.
-	let previewScreen = $state<'form' | 'ending'>('form');
+	let previewScreen = $state<Stage>('form');
+	// Problems of the design cards and conditional endings, by prefix.
+	const startsWith = (prefix: string) => (p: string) => p.startsWith(prefix);
+	let themeProblems = $derived(endingSplit.other.filter(startsWith('theme.')));
+	let welcomeProblems = $derived(endingSplit.other.filter(startsWith('welcome.')));
+	let settingsProblems = $derived(endingSplit.other.filter(startsWith('settings.')));
+	let variantProblems = $derived(endingSplit.other.filter(startsWith('endings')));
+	let designProblemCount = $derived(
+		themeProblems.length + welcomeProblems.length + settingsProblems.length
+	);
+	let previewForm = $derived<RunnerForm>({
+		title,
+		description,
+		fields: cleanFields,
+		ending: cleanEnding(ending),
+		endings: cleanEndingVariants(endings),
+		theme: cleanTheme(theme),
+		welcome: cleanWelcome(welcome),
+		settings: cleanSettings(settings)
+	});
 	$effect(() => {
 		// Opening a question card brings the preview back to the form.
 		if (expandedKey !== null && expandedKey !== ENDING_KEY) previewScreen = 'form';
 	});
 	let problemCount = $derived((form?.problems ?? []).length);
 	let formProblems = $derived(
-		endingSplit.other.map((p) => (p.startsWith('title:') ? 'Dê um título ao formulário.' : p))
+		endingSplit.other
+			.filter((p) => !/^(theme\.|welcome\.|settings\.|endings)/.test(p))
+			.map((p) => (p.startsWith('title:') ? 'Dê um título ao formulário.' : p))
 	);
 
 	function applyForm(f: Form) {
@@ -92,6 +141,10 @@
 		description = f.description;
 		fields = f.fields.map((x) => toEditorField(x));
 		ending = { ...f.ending };
+		endings = structuredClone(f.endings ?? []);
+		theme = { ...f.theme };
+		welcome = { ...f.welcome };
+		settings = { ...f.settings };
 		savedSnapshot = JSON.stringify(payload());
 		saveState = 'saved';
 	}
@@ -289,7 +342,8 @@
 		const first = [...problems.byField.keys()].sort((a, b) => a - b)[0];
 		tab = 'edit';
 		if (first !== undefined && fields[first]) void expand(fields[first]._key);
-		else if (endingSplit.ending.length) void toggleEnding(true);
+		else if (endingSplit.ending.length || variantProblems.length) void toggleEnding(true);
+		else if (designProblemCount) section = 'design';
 	}
 
 	// ---------- publish / close ----------
@@ -499,108 +553,146 @@
 
 			<div class="gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
 				<div class="space-y-3 {tab === 'preview' ? 'hidden lg:block' : ''}">
-					<div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-						<input
-							type="text"
-							bind:value={title}
-							maxlength="200"
-							placeholder="Título do formulário"
-							class="w-full border-0 border-b border-transparent px-0 text-xl font-semibold focus:border-indigo-500 focus:ring-0"
-							aria-label="Título do formulário"
-						/>
-						<textarea
-							bind:value={description}
-							maxlength="2000"
-							rows="2"
-							placeholder="Descrição (opcional)"
-							class="mt-2 w-full resize-y rounded-lg border-gray-200 text-sm focus:border-indigo-500 focus:ring-indigo-500"
-							aria-label="Descrição do formulário"></textarea>
-						{#each formProblems as p, i (i)}
-							<p class="mt-1 text-sm text-red-600">{p}</p>
-						{/each}
+					<div class="flex rounded-lg bg-gray-100 p-0.5 text-sm" role="tablist">
+						<button
+							role="tab"
+							aria-selected={section === 'questions'}
+							onclick={() => (section = 'questions')}
+							class="flex-1 rounded-md px-3 py-1 {section === 'questions'
+								? 'bg-white shadow-sm'
+								: 'text-gray-600'}"
+						>
+							Perguntas
+						</button>
+						<button
+							role="tab"
+							aria-selected={section === 'design'}
+							onclick={() => (section = 'design')}
+							class="flex-1 rounded-md px-3 py-1 {section === 'design'
+								? 'bg-white shadow-sm'
+								: 'text-gray-600'}"
+						>
+							Aparência{#if designProblemCount}<span class="ml-1 text-red-600">
+									({designProblemCount})
+								</span>{/if}
+						</button>
 					</div>
 
-					{#if fields.length === 0}
-						<p
-							class="rounded-xl border border-dashed border-gray-300 p-6 text-center text-gray-500"
-						>
-							Comece escolhendo o tipo da primeira pergunta abaixo.
-						</p>
-					{/if}
-
-					{#if implicitFirstPage}
-						<p class="px-1 text-xs font-semibold tracking-wide text-indigo-600 uppercase">
-							Etapa 1
-						</p>
-					{/if}
-
-					{#each fields as field, i (field._key)}
-						{#if isPage(field)}
-							<PageEditor
-								bind:field={fields[i]}
-								pageNumber={numbers[i]}
-								index={i}
-								total={fields.length}
-								candidates={candidatesFor(i)}
-								errors={problems.byField.get(i)}
-								expanded={expandedKey === field._key}
-								conditionText={conditionSummary(field.condition, cleanFields)}
-								ontoggle={() => (expandedKey = expandedKey === field._key ? null : field._key)}
-								onlabelinput={() => onLabelInput(field)}
-								onmove={(d: -1 | 1) => move(i, d)}
-								onremove={() => remove(i)}
+					{#if section === 'design'}
+						<ThemeEditor bind:theme problems={themeProblems} />
+						<WelcomeEditor
+							bind:welcome
+							problems={welcomeProblems}
+							onpreview={() => (previewScreen = 'welcome')}
+						/>
+						<SettingsEditor bind:settings problems={settingsProblems} />
+					{:else}
+						<div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+							<input
+								type="text"
+								bind:value={title}
+								maxlength="200"
+								placeholder="Título do formulário"
+								class="w-full border-0 border-b border-transparent px-0 text-xl font-semibold focus:border-indigo-500 focus:ring-0"
+								aria-label="Título do formulário"
 							/>
-						{:else}
-							<FieldEditor
-								bind:field={fields[i]}
-								index={i}
-								number={numbers[i]}
-								total={fields.length}
-								candidates={candidatesFor(i)}
-								errors={problems.byField.get(i)}
-								expanded={expandedKey === field._key}
-								conditionText={conditionSummary(field.condition, cleanFields)}
-								ontoggle={() => (expandedKey = expandedKey === field._key ? null : field._key)}
-								onlabelinput={() => onLabelInput(field)}
-								onidchange={(id: string) => onIdChange(field, id)}
-								onmove={(d: -1 | 1) => move(i, d)}
-								onduplicate={() => duplicate(i)}
-								onremove={() => remove(i)}
-							/>
-						{/if}
-					{/each}
-
-					<div class="rounded-xl border border-dashed border-gray-300 bg-white p-4">
-						<div class="mb-2 flex items-center justify-between gap-2">
-							<p class="text-sm font-medium text-gray-700">Adicionar pergunta</p>
-							<button
-								type="button"
-								onclick={addPage}
-								class="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1 text-sm text-indigo-700 hover:bg-indigo-100"
-								title="Divide o formulário em páginas com Próximo/Voltar"
-							>
-								+ Nova etapa
-							</button>
-						</div>
-						<div class="flex flex-wrap gap-2">
-							{#each FIELD_TYPES as t (t.type)}
-								<button
-									type="button"
-									onclick={() => addField(t.type)}
-									class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:border-indigo-400 hover:bg-indigo-50"
-								>
-									{t.label}
-								</button>
+							<textarea
+								bind:value={description}
+								maxlength="2000"
+								rows="2"
+								placeholder="Descrição (opcional)"
+								class="mt-2 w-full resize-y rounded-lg border-gray-200 text-sm focus:border-indigo-500 focus:ring-indigo-500"
+								aria-label="Descrição do formulário"></textarea>
+							{#each formProblems as p, i (i)}
+								<p class="mt-1 text-sm text-red-600">{p}</p>
 							{/each}
 						</div>
-					</div>
 
-					<EndingEditor
-						bind:ending
-						expanded={expandedKey === ENDING_KEY}
-						errors={endingSplit.ending}
-						ontoggle={() => void toggleEnding()}
-					/>
+						{#if fields.length === 0}
+							<p
+								class="rounded-xl border border-dashed border-gray-300 p-6 text-center text-gray-500"
+							>
+								Comece escolhendo o tipo da primeira pergunta abaixo.
+							</p>
+						{/if}
+
+						{#if implicitFirstPage}
+							<p class="px-1 text-xs font-semibold tracking-wide text-indigo-600 uppercase">
+								Etapa 1
+							</p>
+						{/if}
+
+						{#each fields as field, i (field._key)}
+							{#if isPage(field)}
+								<PageEditor
+									bind:field={fields[i]}
+									pageNumber={numbers[i]}
+									index={i}
+									total={fields.length}
+									candidates={candidatesFor(i)}
+									errors={problems.byField.get(i)}
+									expanded={expandedKey === field._key}
+									conditionText={conditionSummary(field.condition, cleanFields)}
+									ontoggle={() => (expandedKey = expandedKey === field._key ? null : field._key)}
+									onlabelinput={() => onLabelInput(field)}
+									onmove={(d: -1 | 1) => move(i, d)}
+									onremove={() => remove(i)}
+								/>
+							{:else}
+								<FieldEditor
+									bind:field={fields[i]}
+									index={i}
+									number={numbers[i]}
+									total={fields.length}
+									candidates={candidatesFor(i)}
+									errors={problems.byField.get(i)}
+									expanded={expandedKey === field._key}
+									conditionText={conditionSummary(field.condition, cleanFields)}
+									ontoggle={() => (expandedKey = expandedKey === field._key ? null : field._key)}
+									onlabelinput={() => onLabelInput(field)}
+									onidchange={(id: string) => onIdChange(field, id)}
+									onmove={(d: -1 | 1) => move(i, d)}
+									onduplicate={() => duplicate(i)}
+									onremove={() => remove(i)}
+								/>
+							{/if}
+						{/each}
+
+						<div class="rounded-xl border border-dashed border-gray-300 bg-white p-4">
+							<div class="mb-2 flex items-center justify-between gap-2">
+								<p class="text-sm font-medium text-gray-700">Adicionar pergunta</p>
+								<button
+									type="button"
+									onclick={addPage}
+									class="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1 text-sm text-indigo-700 hover:bg-indigo-100"
+									title="Divide o formulário em páginas com Próximo/Voltar"
+								>
+									+ Nova etapa
+								</button>
+							</div>
+							<div class="flex flex-wrap gap-2">
+								{#each FIELD_TYPES as t (t.type)}
+									<button
+										type="button"
+										onclick={() => addField(t.type)}
+										class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:border-indigo-400 hover:bg-indigo-50"
+									>
+										{t.label}
+									</button>
+								{/each}
+							</div>
+						</div>
+
+						<EndingEditor
+							bind:ending
+							bind:endings
+							fields={cleanFields}
+							expanded={expandedKey === ENDING_KEY}
+							errors={endingSplit.ending}
+							{variantProblems}
+							ontoggle={() => void toggleEnding()}
+						/>
+					{/if}
 				</div>
 
 				<aside class={tab === 'edit' ? 'hidden lg:block' : ''}>
@@ -610,13 +702,7 @@
 						>
 							Pré-visualização
 						</p>
-						<FormPreview
-							{title}
-							{description}
-							fields={cleanFields}
-							ending={cleanEnding(ending)}
-							bind:screen={previewScreen}
-						/>
+						<FormPreview form={previewForm} bind:screen={previewScreen} />
 					</div>
 				</aside>
 			</div>

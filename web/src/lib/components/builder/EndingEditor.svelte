@@ -1,18 +1,42 @@
 <script lang="ts">
-	import { assetUrl, isHttpUrl, isUploadPath, videoEmbed, type Ending } from '#lib/ending.ts';
+	import {
+		assetUrl,
+		isHttpUrl,
+		isUploadPath,
+		videoEmbed,
+		type Ending,
+		type EndingVariant
+	} from '#lib/ending.ts';
+	import type { Field } from '#lib/forms.ts';
 	import { IMAGE_TYPES, uploadImage } from '#lib/uploads.ts';
 
+	// TODO(worker D): conditional endings (endings, fields, variantProblems).
 	let {
 		ending = $bindable(),
+		endings = $bindable(),
+		fields,
 		expanded,
 		errors = [],
+		variantProblems = [],
 		ontoggle
 	}: {
 		ending: Ending;
+		/** Conditional endings, checked in order before the default one. */
+		endings: EndingVariant[];
+		/** Cleaned questions, for conditions (pages excluded by the editor if needed). */
+		fields: Field[];
 		expanded: boolean;
+		/** Translated problems of the default ending. */
 		errors?: string[];
+		/** Raw API problems starting with "endings[". */
+		variantProblems?: string[];
 		ontoggle: () => void;
 	} = $props();
+	void endings;
+	// svelte-ignore state_referenced_locally
+	void fields;
+	// svelte-ignore state_referenced_locally
+	void variantProblems;
 
 	let summary = $derived.by(() => {
 		if (ending.type === 'redirect')

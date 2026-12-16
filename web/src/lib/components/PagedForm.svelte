@@ -1,14 +1,17 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { buildPages, visibleFieldIds, visiblePages, type Answers } from '#lib/conditions.ts';
+	import type { Settings } from '#lib/design.ts';
 	import type { Field } from '#lib/forms.ts';
 	import { clientErrors } from '#lib/responses.ts';
 	import FormFields from './FormFields.svelte';
 
 	// Walks a (possibly multi-page) form one page at a time. Hidden pages are skipped
 	// as answers change. Without onsubmit it is a preview and has no submit button.
+	// TODO(worker B): settings (one question per screen, Enter, button texts, progress).
 	let {
 		fields,
+		settings = {},
 		answers = $bindable(),
 		errors = {},
 		disabled = false,
@@ -16,6 +19,7 @@
 		onsubmit
 	}: {
 		fields: Field[];
+		settings?: Settings;
 		answers: Answers;
 		/** Errors from the parent (client required check or API); the page with the first one is shown. */
 		errors?: Record<string, string>;
@@ -23,6 +27,9 @@
 		submitting?: boolean;
 		onsubmit?: () => void;
 	} = $props();
+
+	// svelte-ignore state_referenced_locally
+	void settings;
 
 	let visible = $derived(visibleFieldIds(fields, answers));
 	let pages = $derived(visiblePages(buildPages(fields), visible));

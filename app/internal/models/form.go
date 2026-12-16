@@ -5,14 +5,19 @@ import "time"
 // Form is the owner's view. Title, Description and Fields are the editable working
 // copy; respondents see the frozen FormVersion number PublishedVersion.
 type Form struct {
-	ID          string     `json:"id"`
-	OwnerID     string     `json:"owner_id"`
-	Title       string     `json:"title"`
-	Description string     `json:"description"`
-	Fields      []Field    `json:"fields"`
-	Ending      Ending     `json:"ending"`
-	Status      string     `json:"status"`
-	PublishedAt *time.Time `json:"published_at"`
+	ID          string  `json:"id"`
+	OwnerID     string  `json:"owner_id"`
+	Title       string  `json:"title"`
+	Description string  `json:"description"`
+	Fields      []Field `json:"fields"`
+	Ending      Ending  `json:"ending"`
+	// Design and conditional endings (see theme.go, settings.go, ending_variants.go).
+	Theme       Theme           `json:"theme"`
+	Welcome     Welcome         `json:"welcome"`
+	Settings    Settings        `json:"settings"`
+	Endings     []EndingVariant `json:"endings"`
+	Status      string          `json:"status"`
+	PublishedAt *time.Time      `json:"published_at"`
 	// PublishedVersion is the latest published version; nil if never published.
 	PublishedVersion *int `json:"published_version"`
 	// HasUnpublishedChanges reports whether the working copy differs from PublishedVersion.
@@ -26,7 +31,12 @@ type Form struct {
 
 // CheckProblems fills Problems from the working copy.
 func (f *Form) CheckProblems() {
-	f.Problems = append(ValidateForm(f.Title, f.Fields), ValidateEnding(f.Ending)...)
+	f.Problems = ValidateForm(f.Title, f.Fields)
+	f.Problems = append(f.Problems, ValidateEnding(f.Ending)...)
+	f.Problems = append(f.Problems, ValidateTheme(f.Theme)...)
+	f.Problems = append(f.Problems, ValidateWelcome(f.Welcome)...)
+	f.Problems = append(f.Problems, ValidateSettings(f.Settings)...)
+	f.Problems = append(f.Problems, ValidateEndingVariants(f.Endings, f.Fields)...)
 	if f.Problems == nil {
 		f.Problems = []string{}
 	}
@@ -34,15 +44,19 @@ func (f *Form) CheckProblems() {
 
 // FormVersion is an immutable snapshot taken when the form is published.
 type FormVersion struct {
-	ID            string    `json:"-"`
-	FormID        string    `json:"form_id"`
-	Version       int       `json:"version"`
-	Title         string    `json:"title"`
-	Description   string    `json:"description"`
-	Fields        []Field   `json:"fields"`
-	Ending        Ending    `json:"ending"`
-	PublishedAt   time.Time `json:"published_at"`
-	ResponseCount int       `json:"response_count"`
+	ID            string          `json:"-"`
+	FormID        string          `json:"form_id"`
+	Version       int             `json:"version"`
+	Title         string          `json:"title"`
+	Description   string          `json:"description"`
+	Fields        []Field         `json:"fields"`
+	Ending        Ending          `json:"ending"`
+	Theme         Theme           `json:"theme"`
+	Welcome       Welcome         `json:"welcome"`
+	Settings      Settings        `json:"settings"`
+	Endings       []EndingVariant `json:"endings"`
+	PublishedAt   time.Time       `json:"published_at"`
+	ResponseCount int             `json:"response_count"`
 }
 
 const (
@@ -53,12 +67,16 @@ const (
 
 // PublicForm is the view of a published form served without authentication.
 type PublicForm struct {
-	ID          string  `json:"id"`
-	Version     int     `json:"version"`
-	Title       string  `json:"title"`
-	Description string  `json:"description"`
-	Fields      []Field `json:"fields"`
-	Ending      Ending  `json:"ending"`
+	ID          string          `json:"id"`
+	Version     int             `json:"version"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	Fields      []Field         `json:"fields"`
+	Ending      Ending          `json:"ending"`
+	Theme       Theme           `json:"theme"`
+	Welcome     Welcome         `json:"welcome"`
+	Settings    Settings        `json:"settings"`
+	Endings     []EndingVariant `json:"endings"`
 }
 
 // FormSummary is the list view of a form, without its fields.

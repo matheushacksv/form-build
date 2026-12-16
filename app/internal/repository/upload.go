@@ -49,9 +49,11 @@ func (r *UploadRepository) Get(ctx context.Context, id string) (*models.Upload, 
 // stores "/files/<id>" (fields, ending, ...) counts as a reference.
 const uploadIsOrphan = `u.created_at < $1
 	AND NOT EXISTS (SELECT 1 FROM forms f
-		WHERE strpos(f.ending::text || f.fields::text, '/files/' || u.id::text) > 0)
+		WHERE strpos(f.fields::text || f.ending::text || f.endings::text || f.theme::text || f.welcome::text,
+			'/files/' || u.id::text) > 0)
 	AND NOT EXISTS (SELECT 1 FROM form_versions v
-		WHERE strpos(v.ending::text || v.fields::text, '/files/' || u.id::text) > 0)`
+		WHERE strpos(v.fields::text || v.ending::text || v.endings::text || v.theme::text || v.welcome::text,
+			'/files/' || u.id::text) > 0)`
 
 // ListOrphans returns up to limit unreferenced uploads created before `before`.
 func (r *UploadRepository) ListOrphans(ctx context.Context, before time.Time, limit int) ([]string, error) {
