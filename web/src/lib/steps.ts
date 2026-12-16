@@ -6,9 +6,11 @@ export function buildSteps(fields: Field[], onePerScreen: boolean): FormPage[] {
 	const pages = buildPages(fields);
 	if (!onePerScreen) return pages;
 	return pages.flatMap((page) =>
-		page.questions.map((question, index) => ({
+		// Every step keeps its page marker: the page title shows above each of its
+		// questions, and the page condition still hides all of them.
+		page.questions.map((question) => ({
 			key: `${page.key}:${question.id}`,
-			marker: index === 0 ? page.marker : undefined,
+			marker: page.marker,
 			questions: [question]
 		}))
 	);

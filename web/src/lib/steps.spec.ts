@@ -16,10 +16,11 @@ describe('buildSteps', () => {
 			['b', 'c']
 		]);
 	});
-	it('splits questions and retains page title on its first step', () => {
+	it('splits questions and keeps the page title on each step', () => {
 		const steps = buildSteps(fields, true);
 		expect(steps.map((p) => p.questions[0].id)).toEqual(['a', 'b', 'c']);
 		expect(steps[1].marker?.label).toBe('Page');
-		expect(steps[2].marker).toBeUndefined();
+		expect(steps[2].marker?.label).toBe('Page');
+		expect(steps[0].marker).toBeUndefined();
 	});
 });

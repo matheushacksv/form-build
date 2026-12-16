@@ -61,17 +61,15 @@
 	);
 
 	let topEl: HTMLDivElement | undefined = $state();
+	let stepEl: HTMLDivElement | undefined = $state();
 
 	function goTo(i: number) {
 		currentKey = pages[i]?.key ?? null;
 		pageErrors = {};
 		topEl?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+		// Scoped to this form: the builder may render other inputs on the same page.
 		void tick().then(() =>
-			document
-				.querySelector<HTMLElement>(
-					'[data-form-step] input:not([type=hidden]), [data-form-step] textarea, [data-form-step] select'
-				)
-				?.focus()
+			stepEl?.querySelector<HTMLElement>('input:not([type=hidden]), textarea, select')?.focus()
 		);
 	}
 
@@ -150,7 +148,7 @@
 			</div>
 		{/if}
 
-		<div data-form-step>
+		<div bind:this={stepEl}>
 			<FormFields
 				fields={current.questions}
 				{visible}
@@ -166,7 +164,7 @@
 					type="button"
 					onclick={() => goTo(index - 1)}
 					disabled={submitting}
-					class="rounded-(--fb-radius) bg-(--fb-primary) px-4 py-2.5 text-sm text-(--fb-on-primary) hover:bg-(--fb-primary-hover) disabled:opacity-50"
+					class="rounded-(--fb-radius) border border-gray-300 px-4 py-2.5 text-sm hover:bg-gray-50 disabled:opacity-50"
 				>
 					{backLabel}
 				</button>
