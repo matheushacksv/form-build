@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { buildPages, visibleFieldIds, visiblePages, type Answers } from '#lib/conditions.ts';
+	import { tick, untrack } from 'svelte';
+	import { visibleFieldIds, visiblePages, type Answers } from '#lib/conditions.ts';
 	import type { Settings } from '#lib/design.ts';
 	import type { Field } from '#lib/forms.ts';
 	import { clientErrors } from '#lib/responses.ts';
+	import { buildSteps } from '#lib/steps.ts';
 	import FormFields from './FormFields.svelte';
 
 	// Walks a (possibly multi-page) form one page at a time. Hidden pages are skipped
 	// as answers change. Without onsubmit it is a preview and has no submit button.
-	// TODO(worker B): settings (one question per screen, Enter, button texts, progress).
 	let {
 		fields,
 		settings = {},
@@ -28,11 +28,14 @@
 		onsubmit?: () => void;
 	} = $props();
 
-	// svelte-ignore state_referenced_locally
-	void settings;
-
 	let visible = $derived(visibleFieldIds(fields, answers));
-	let pages = $derived(visiblePages(buildPages(fields), visible));
+	let pages = $derived(
+		visiblePages(buildSteps(fields, settings.layout === 'one_per_screen'), visible)
+	);
+	let onePerScreen = $derived(settings.layout === 'one_per_screen');
+	let nextLabel = $derived(settings.next_label?.trim() || 'Próximo');
+	let backLabel = $derived(settings.back_label?.trim() || 'Voltar');
+	let submitLabel = $derived(settings.submit_label?.trim() || 'Enviar');
 
 	let currentKey = $state<string | null>(null);
 	let index = $derived(
@@ -63,6 +66,13 @@
 		currentKey = pages[i]?.key ?? null;
 		pageErrors = {};
 		topEl?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+		void tick().then(() =>
+			document
+				.querySelector<HTMLElement>(
+					'[data-form-step] input:not([type=hidden]), [data-form-step] textarea, [data-form-step] select'
+				)
+				?.focus()
+		);
 	}
 
 	// When the parent reports errors, remember the answers and show the first page with one.
@@ -97,6 +107,15 @@
 		if (!isLast) next();
 		else onsubmit?.();
 	}
+
+	function handleKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing) return;
+		const target = event.target;
+		if (!(target instanceof HTMLElement) || target instanceof HTMLTextAreaElement) return;
+		if (target instanceof HTMLButtonElement || target.closest('button')) return;
+		event.preventDefault();
+		if (!submitting) handleSubmit(new SubmitEvent('submit', { cancelable: true }));
+	}
 </script>
 
 <div bind:this={topEl} class="scroll-mt-24"></div>
@@ -104,15 +123,16 @@
 {#if pages.length === 0}
 	<p class="text-gray-500">Adicione perguntas para ver o formulário.</p>
 {:else if current}
-	<form onsubmit={handleSubmit} novalidate>
-		{#if pages.length > 1}
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+	<form onsubmit={handleSubmit} onkeydown={handleKeydown} novalidate>
+		{#if pages.length > 1 && !settings.hide_progress}
 			<div class="mb-6">
 				<div class="mb-1 flex justify-between text-xs text-gray-500">
-					<span>Etapa {index + 1} de {pages.length}</span>
+					<span>{onePerScreen ? 'Pergunta' : 'Etapa'} {index + 1} de {pages.length}</span>
 				</div>
 				<div class="h-1.5 overflow-hidden rounded-full bg-gray-100">
 					<div
-						class="h-full rounded-full bg-indigo-500 transition-all"
+						class="h-full rounded-(--fb-radius) bg-(--fb-primary) transition-all"
 						style="width: {((index + 1) / pages.length) * 100}%"
 					></div>
 				</div>
@@ -130,7 +150,15 @@
 			</div>
 		{/if}
 
-		<FormFields fields={current.questions} {visible} bind:answers errors={shownErrors} {disabled} />
+		<div data-form-step>
+			<FormFields
+				fields={current.questions}
+				{visible}
+				bind:answers
+				errors={shownErrors}
+				{disabled}
+			/>
+		</div>
 
 		<div class="mt-8 flex items-center gap-3">
 			{#if index > 0}
@@ -138,25 +166,25 @@
 					type="button"
 					onclick={() => goTo(index - 1)}
 					disabled={submitting}
-					class="rounded-lg border border-gray-300 px-4 py-2.5 text-sm hover:bg-gray-50 disabled:opacity-50"
+					class="rounded-(--fb-radius) bg-(--fb-primary) px-4 py-2.5 text-sm text-(--fb-on-primary) hover:bg-(--fb-primary-hover) disabled:opacity-50"
 				>
-					Voltar
+					{backLabel}
 				</button>
 			{/if}
 			{#if !isLast}
 				<button
 					type="submit"
-					class="rounded-lg bg-indigo-600 px-4 py-2.5 font-medium text-white hover:bg-indigo-700"
+					class="rounded-(--fb-radius) bg-(--fb-primary) px-4 py-2.5 font-medium text-(--fb-on-primary) hover:bg-(--fb-primary-hover)"
 				>
-					Próximo
+					{nextLabel}
 				</button>
 			{:else if onsubmit}
 				<button
 					type="submit"
 					disabled={submitting}
-					class="rounded-lg bg-indigo-600 px-4 py-2.5 font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+					class="rounded-(--fb-radius) bg-(--fb-primary) px-4 py-2.5 font-medium text-(--fb-on-primary) hover:bg-(--fb-primary-hover) disabled:opacity-50"
 				>
-					{submitting ? 'Enviando…' : 'Enviar'}
+					{submitting ? 'Enviando…' : submitLabel}
 				</button>
 			{:else}
 				<span class="text-sm text-gray-400">Fim do formulário</span>
