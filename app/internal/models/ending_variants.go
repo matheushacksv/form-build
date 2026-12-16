@@ -21,9 +21,7 @@ func ValidateEndingVariants(variants []EndingVariant, fields []Field) []string {
 	var problems []string
 	allowed := make(map[string]*Field, len(fields))
 	for i := range fields {
-		if fields[i].Type != FieldPage {
-			allowed[fields[i].ID] = &fields[i]
-		}
+		allowed[fields[i].ID] = &fields[i]
 	}
 	for i, variant := range variants {
 		prefix := fmt.Sprintf("endings[%d]", i)
@@ -35,7 +33,7 @@ func ValidateEndingVariants(variants []EndingVariant, fields []Field) []string {
 			})
 		}
 		for _, problem := range ValidateEnding(variant.Ending) {
-			problems = append(problems, prefix+"."+strings.TrimPrefix(problem, "ending."))
+			problems = append(problems, prefix+".ending."+strings.TrimPrefix(problem, "ending."))
 		}
 	}
 	return problems

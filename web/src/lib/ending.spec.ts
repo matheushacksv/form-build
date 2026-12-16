@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { cleanEnding, splitEndingProblems, videoEmbed } from './ending.ts';
+import {
+	cleanEnding,
+	cleanEndingVariants,
+	pickEnding,
+	splitEndingProblems,
+	videoEmbed,
+	type EndingVariant
+} from './ending.ts';
+import type { Field } from './forms.ts';
 
 describe('videoEmbed', () => {
 	it('embeds YouTube and Vimeo links', () => {
@@ -46,6 +54,84 @@ describe('cleanEnding', () => {
 		).toEqual({
 			title: 'Oi'
 		});
+	});
+});
+
+describe('conditional endings', () => {
+	const fields: Field[] = [
+		{ id: 'show', type: 'checkbox', label: 'Mostrar', required: false },
+		{
+			id: 'answer',
+			type: 'single_choice',
+			label: 'Resposta',
+			required: false,
+			options: [
+				{ value: 'yes', label: 'Sim' },
+				{ value: 'no', label: 'Não' }
+			],
+			condition: { logic: 'all', rules: [{ field: 'show', operator: 'equals', value: true }] }
+		}
+	];
+	const yes: EndingVariant = {
+		condition: { logic: 'all', rules: [{ field: 'answer', operator: 'equals', value: 'yes' }] },
+		ending: { title: 'Que bom!' }
+	};
+	it('returns first matching variant', () =>
+		expect(
+			pickEnding({}, [yes, { ...yes, ending: { title: 'Second' } }], fields, {
+				show: true,
+				answer: 'yes'
+			})
+		).toEqual({
+			title: 'Que bom!'
+		}));
+	it('returns default when no variant matches or variants are empty', () => {
+		const fallback = { title: 'Default' };
+		expect(pickEnding(fallback, [yes], fields, { show: true, answer: 'no' })).toBe(fallback);
+		expect(pickEnding(fallback, [], fields, { show: true, answer: 'yes' })).toBe(fallback);
+	});
+	it('treats answers of hidden questions as empty', () =>
+		expect(
+			pickEnding(
+				{},
+				[
+					{
+						condition: { logic: 'all', rules: [{ field: 'answer', operator: 'is_empty' }] },
+						ending: { title: 'Empty' }
+					}
+				],
+				fields,
+				{ show: false, answer: 'yes' }
+			)
+		).toEqual({ title: 'Empty' }));
+	it('drops values for operators without values', () =>
+		expect(
+			cleanEndingVariants([
+				{
+					condition: {
+						logic: 'all',
+						rules: [{ field: 'answer', operator: 'is_empty', value: 'stale' }]
+					},
+					ending: {}
+				}
+			])[0].condition?.rules[0]
+		).toEqual({ field: 'answer', operator: 'is_empty' }));
+	it('drops condition rules without a field', () => {
+		const cleaned = cleanEndingVariants([
+			{
+				condition: {
+					logic: 'all',
+					rules: [
+						{ field: '', operator: 'equals', value: 'yes' },
+						{ field: 'answer', operator: 'equals', value: 'yes' }
+					]
+				},
+				ending: {}
+			}
+		]);
+		expect(cleaned[0].condition?.rules).toEqual([
+			{ field: 'answer', operator: 'equals', value: 'yes' }
+		]);
 	});
 });
 
