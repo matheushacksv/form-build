@@ -91,7 +91,7 @@
 			class="min-w-0 flex-1 rounded-lg px-1 text-left"
 		>
 			<p class="truncate font-medium text-gray-900">
-				<span class="text-gray-400">{number}.</span>
+				{#if field.type !== 'hidden'}<span class="text-gray-400">{number}.</span>{/if}
 				{field.label || (field.type === 'hidden' ? 'Campo sem nome' : 'Pergunta sem texto')}
 			</p>
 			<div class="mt-1 flex flex-wrap gap-1.5 text-xs">
