@@ -46,7 +46,7 @@
 						href={redirectUrl}
 						target="_blank"
 						rel="noopener noreferrer"
-						class="text-indigo-600 underline"
+						class="text-(--fb-primary) underline"
 					>
 						{redirectUrl}
 					</a>
@@ -59,7 +59,7 @@
 			<p class="mt-2 text-gray-600">
 				Redirecionando…
 				{#if redirectUrl}
-					<a href={redirectUrl} rel="noopener noreferrer" class="text-indigo-600 underline">
+					<a href={redirectUrl} rel="noopener noreferrer" class="text-(--fb-primary) underline">
 						Continuar
 					</a>
 				{/if}
@@ -101,7 +101,7 @@
 				href={buttonUrl}
 				target="_blank"
 				rel="noopener noreferrer"
-				class="mt-6 inline-block rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+				class="mt-6 inline-block rounded-(--fb-radius) bg-(--fb-primary) px-4 py-2 text-sm font-medium text-(--fb-on-primary) hover:bg-(--fb-primary-hover)"
 			>
 				{ending.button_label}
 			</a>
@@ -112,7 +112,7 @@
 				<button
 					type="button"
 					onclick={onanother}
-					class="mt-6 text-sm font-medium text-indigo-600 hover:text-indigo-800"
+					class="mt-6 text-sm font-medium text-(--fb-primary) hover:text-(--fb-primary-hover)"
 				>
 					Enviar outra resposta
 				</button>
