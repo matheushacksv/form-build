@@ -1,0 +1,58 @@
+package main
+
+import (
+	"context"
+	"form/config"
+	"form/internal/auth"
+	"form/internal/database"
+	"form/internal/handlers"
+	"form/internal/middleware"
+	"form/internal/repository"
+	"log"
+
+	"github.com/gin-gonic/gin"
+)
+
+func main() {
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	gin.SetMode(cfg.GinMode)
+	r := gin.Default()
+
+	pool, err := database.Connect(context.Background(), cfg.DatabaseURL)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer pool.Close()
+
+	userRepo := repository.NewUserRepository(pool)
+	formRepo := repository.NewFormRepository(pool)
+
+	r.GET("/health", handlers.Health(pool))
+
+	tokens := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL)
+	requireAuth := middleware.RequireAuth(tokens)
+
+	r.POST("/auth/login", handlers.Login(userRepo, tokens))
+	r.GET("/auth/me", requireAuth, handlers.Me(userRepo))
+
+	r.POST("/users", handlers.CreateUser(userRepo))
+
+	users := r.Group("/users", requireAuth)
+	users.GET("", handlers.ListUsers(userRepo))
+	users.GET("/:id", handlers.GetUser(userRepo))
+	users.PATCH("/:id", handlers.UpdateUser(userRepo))
+	users.DELETE("/:id", handlers.DeleteUser(userRepo))
+
+	forms := r.Group("/forms", requireAuth)
+	forms.POST("", handlers.CreateForm(formRepo))
+	forms.GET("", handlers.ListForms(formRepo))
+	forms.GET("/:id", handlers.GetForm(formRepo))
+	forms.PUT("/:id", handlers.UpdateForm(formRepo))
+	forms.DELETE("/:id", handlers.DeleteForm(formRepo))
+
+	r.Run(":" + cfg.Port)
+}
