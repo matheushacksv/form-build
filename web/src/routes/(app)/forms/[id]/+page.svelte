@@ -90,7 +90,8 @@
 	let numbers = $derived.by(() => {
 		let q = 0;
 		let pg = implicitFirstPage ? 1 : 0;
-		return fields.map((f) => (isPage(f) ? ++pg : ++q));
+		// Hidden fields are not questions: they keep the previous number (not shown).
+		return fields.map((f) => (isPage(f) ? ++pg : f.type === 'hidden' ? q : ++q));
 	});
 	/** Questions before index i: the only valid condition targets for item i. */
 	const candidatesFor = (i: number) => cleanFields.slice(0, i).filter((f) => !isPage(f));

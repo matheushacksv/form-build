@@ -52,6 +52,9 @@ var (
 	videoFileExt   = regexp.MustCompile(`(?i)\.(mp4|webm|ogg)$`)
 	errNotHTTPLink = "must be a full http(s) link"
 
+	// placeholderPattern matches a {field_id} answer placeholder.
+	placeholderPattern = regexp.MustCompile(`\{[a-z][a-z0-9_]{0,63}\}`)
+
 	// UploadPathPattern matches files served by the API (GET /files/:id).
 	UploadPathPattern = regexp.MustCompile(`^/files/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
@@ -72,6 +75,17 @@ func ValidateEnding(e Ending) []string {
 		}
 		return u
 	}
+	// checkTemplateURL is checkURL for links that may hold {field_id} placeholders.
+	checkTemplateURL := func(field, raw string) {
+		if raw == "" {
+			return
+		}
+		if placeholderBeforeQuery(raw) {
+			add(field, "placeholders are only allowed in the query string or fragment")
+			return
+		}
+		checkURL(field, placeholderPattern.ReplaceAllString(raw, "x"))
+	}
 
 	switch e.Type {
 	case "", EndingMessage:
@@ -87,7 +101,7 @@ func ValidateEnding(e Ending) []string {
 		if u := checkURL("video_url", e.VideoURL); u != nil && !isSupportedVideo(u) {
 			add("video_url", "must be a YouTube or Vimeo link, or a .mp4/.webm/.ogg file")
 		}
-		checkURL("button_url", e.ButtonURL)
+		checkTemplateURL("button_url", e.ButtonURL)
 		if len([]rune(e.ButtonLabel)) > maxEndingLabel {
 			add("button_label", "must be at most %d characters", maxEndingLabel)
 		}
@@ -101,12 +115,23 @@ func ValidateEnding(e Ending) []string {
 		if e.RedirectURL == "" {
 			add("redirect_url", "is required")
 		} else {
-			checkURL("redirect_url", e.RedirectURL)
+			checkTemplateURL("redirect_url", e.RedirectURL)
 		}
 	default:
 		add("type", "unknown type %q", e.Type)
 	}
 	return errs
+}
+
+// placeholderBeforeQuery reports whether a placeholder sits in the scheme, host
+// or path (before the first "?" or "#"). Answers are respondent-controlled, so
+// they may only fill query values, never decide where the link points.
+func placeholderBeforeQuery(raw string) bool {
+	end := strings.IndexAny(raw, "?#")
+	if end < 0 {
+		end = len(raw)
+	}
+	return placeholderPattern.MatchString(raw[:end])
 }
 
 // parseHTTPURL accepts only absolute http(s) URLs with a host, so stored links can

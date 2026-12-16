@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { EditorField, Field } from '#lib/forms.ts';
 	import ConditionEditor from './ConditionEditor.svelte';
+	import VariablesHint from './VariablesHint.svelte';
 
 	// Card for a page marker: starts a new step of the form.
 	let {
@@ -111,6 +112,13 @@
 				placeholder="Título da etapa (opcional)"
 				class="{inputClass} font-medium"
 				aria-label="Título da etapa {pageNumber}"
+			/>
+			<VariablesHint
+				fields={candidates}
+				oninsert={(p) => {
+					field.label = (field.label ?? '') + p;
+					onlabelinput();
+				}}
 			/>
 			<textarea
 				bind:value={field.description}

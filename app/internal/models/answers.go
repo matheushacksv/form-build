@@ -156,6 +156,8 @@ func answerEmpty(v any) bool {
 // Returns the cleaned answers to store and a list of errors (empty = valid).
 // phonePattern is E.164: "+", a country code not starting with 0, at most 15 digits.
 // The minimum (8 digits) leaves room for short national numbers of small countries.
+const maxHiddenLength = 1000
+
 var phonePattern = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
 
 func ValidateAnswers(fields []Field, answers map[string]any) (map[string]any, []string) {
@@ -182,6 +184,19 @@ func ValidateAnswers(fields []Field, answers map[string]any) (map[string]any, []
 	for _, f := range fields {
 		if f.Type == FieldPage {
 			pageVisible = EvaluateCondition(f.Condition, cleaned)
+			continue
+		}
+		if f.Type == FieldHidden {
+			// Hidden fields are always kept, even on a page hidden by a condition.
+			if s, ok := answers[f.ID].(string); ok && s != "" {
+				cleaned[f.ID] = s
+			} else if v, exists := answers[f.ID]; exists && v != nil && !answerEmpty(v) {
+				add(f.ID, "has invalid value")
+			}
+			if s, ok := cleaned[f.ID].(string); ok && len([]rune(s)) > maxHiddenLength {
+				delete(cleaned, f.ID)
+				add(f.ID, fmt.Sprintf("must be at most %d characters", maxHiddenLength))
+			}
 			continue
 		}
 		if !pageVisible || !EvaluateCondition(f.Condition, cleaned) {

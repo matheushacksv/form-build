@@ -10,7 +10,9 @@
 		type FieldType
 	} from '#lib/forms.ts';
 	import { COUNTRIES, DEFAULT_COUNTRY, flag } from '#lib/phone.ts';
+	import { page } from '$app/state';
 	import ConditionEditor from './ConditionEditor.svelte';
+	import VariablesHint from './VariablesHint.svelte';
 
 	let {
 		field = $bindable(),
@@ -52,8 +54,23 @@
 	const smallButton =
 		'rounded px-2 py-1 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent';
 
+	let hiddenLink = $derived(
+		`${page.url.origin}/f/${page.params.id ?? '<id-do-formulário>'}?${field.id}=valor`
+	);
+	let copied = $state(false);
+
+	async function copyLink() {
+		await navigator.clipboard?.writeText(hiddenLink);
+		copied = true;
+		setTimeout(() => (copied = false), 1500);
+	}
+
 	function changeType(type: FieldType) {
 		field.type = type;
+		if (type === 'hidden') {
+			field.required = false;
+			field.condition = undefined;
+		}
 		if (isChoice(type) && !field.options?.length) field.options = [newOption(1), newOption(2)];
 	}
 </script>
@@ -74,8 +91,8 @@
 			class="min-w-0 flex-1 rounded-lg px-1 text-left"
 		>
 			<p class="truncate font-medium text-gray-900">
-				<span class="text-gray-400">{number}.</span>
-				{field.label || 'Pergunta sem texto'}
+				{#if field.type !== 'hidden'}<span class="text-gray-400">{number}.</span>{/if}
+				{field.label || (field.type === 'hidden' ? 'Campo sem nome' : 'Pergunta sem texto')}
 			</p>
 			<div class="mt-1 flex flex-wrap gap-1.5 text-xs">
 				<span class="rounded bg-gray-100 px-1.5 py-0.5 text-gray-600">{typeLabel(field.type)}</span>
@@ -132,7 +149,9 @@
 					type="text"
 					bind:value={field.label}
 					oninput={onlabelinput}
-					placeholder="Escreva a pergunta"
+					placeholder={field.type === 'hidden'
+						? 'Nome do campo (coluna nas respostas)'
+						: 'Escreva a pergunta'}
 					class="{inputClass} font-medium"
 					aria-label="Texto da pergunta {number}"
 				/>
@@ -147,6 +166,40 @@
 					{/each}
 				</select>
 			</div>
+
+			{#if field.type === 'hidden'}
+				<p class="mt-1 text-xs text-gray-500">
+					O nome identifica a coluna nas respostas. Não aparece para quem responde.
+				</p>
+			{:else}
+				<VariablesHint
+					fields={candidates}
+					oninsert={(p) => {
+						field.label = (field.label ?? '') + p;
+						onlabelinput();
+					}}
+				/>
+			{/if}
+
+			{#if field.type === 'hidden'}
+				<div class="mt-3 rounded-lg bg-gray-50 p-3 text-sm text-gray-700">
+					<p>
+						Este campo nunca é exibido. O valor vem do link público, usando o identificador como
+						parâmetro:
+					</p>
+					<div class="mt-2 flex items-center gap-2">
+						<code class="min-w-0 flex-1 truncate rounded bg-white px-2 py-1 text-xs">
+							{hiddenLink}
+						</code>
+						<button type="button" class={smallButton} onclick={copyLink}>
+							{copied ? 'Copiado!' : 'Copiar'}
+						</button>
+					</div>
+					<p class="mt-2 text-xs text-gray-500">
+						Identificador: <span class="font-mono">{field.id}</span> (altere em Mais opções).
+					</p>
+				</div>
+			{/if}
 
 			{#if isChoice(field.type)}
 				<div class="mt-3 space-y-2">
@@ -198,28 +251,32 @@
 				</label>
 			{/if}
 
-			<div class="mt-3 flex items-center gap-4">
-				<label class="flex items-center gap-2 text-sm text-gray-700">
-					<input
-						type="checkbox"
-						bind:checked={field.required}
-						class="rounded border-gray-300 text-indigo-600"
-					/>
-					Obrigatória
-				</label>
-			</div>
+			{#if field.type !== 'hidden'}
+				<div class="mt-3 flex items-center gap-4">
+					<label class="flex items-center gap-2 text-sm text-gray-700">
+						<input
+							type="checkbox"
+							bind:checked={field.required}
+							class="rounded border-gray-300 text-indigo-600"
+						/>
+						Obrigatória
+					</label>
+				</div>
 
-			<div class="mt-3 border-t border-gray-100 pt-3">
-				<ConditionEditor bind:condition={field.condition} {candidates} />
-			</div>
+				<div class="mt-3 border-t border-gray-100 pt-3">
+					<ConditionEditor bind:condition={field.condition} {candidates} />
+				</div>
+			{/if}
 
 			<details class="mt-3 border-t border-gray-100 pt-3">
 				<summary class="cursor-pointer text-sm text-gray-600">Mais opções</summary>
 				<div class="mt-3 grid gap-3 sm:grid-cols-2">
-					<label class="text-sm text-gray-700 sm:col-span-2">
-						Descrição
-						<input type="text" bind:value={field.description} class="mt-1 {inputClass}" />
-					</label>
+					{#if field.type !== 'hidden'}
+						<label class="text-sm text-gray-700 sm:col-span-2">
+							Descrição
+							<input type="text" bind:value={field.description} class="mt-1 {inputClass}" />
+						</label>
+					{/if}
 
 					{#if isText(field.type) || field.type === 'number'}
 						<label class="text-sm text-gray-700 sm:col-span-2">

@@ -103,6 +103,7 @@ const (
 	FieldSingleChoice   FieldType = "single_choice"
 	FieldMultipleChoice FieldType = "multiple_choice"
 	FieldCheckbox       FieldType = "checkbox" // single yes/no box
+	FieldHidden         FieldType = "hidden"   // never shown; value comes from the page URL query string
 
 	// FieldPage is not a question: it starts a new page (step) of a multi-page
 	// form. Label/Description are the page title and intro; Condition decides

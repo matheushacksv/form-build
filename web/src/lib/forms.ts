@@ -14,6 +14,8 @@ export type FieldType =
 	| 'single_choice'
 	| 'multiple_choice'
 	| 'checkbox'
+	/** Never shown: filled from the public page URL (?<id>=value). */
+	| 'hidden'
 	/** Not a question: starts a new page (step). See FieldPage in the Go models. */
 	| 'page';
 
@@ -123,7 +125,8 @@ export const FIELD_TYPES: { type: FieldType; label: string }[] = [
 	{ type: 'date', label: 'Data' },
 	{ type: 'single_choice', label: 'Escolha única' },
 	{ type: 'multiple_choice', label: 'Múltipla escolha' },
-	{ type: 'checkbox', label: 'Caixa de seleção' }
+	{ type: 'checkbox', label: 'Caixa de seleção' },
+	{ type: 'hidden', label: 'Campo oculto' }
 ];
 
 export const typeLabel = (t: FieldType) =>
@@ -148,6 +151,7 @@ export const OPERATORS_BY_TYPE: Record<FieldType, Operator[]> = {
 	single_choice: ['equals', 'not_equals', 'is_empty', 'is_not_empty'],
 	multiple_choice: ['contains', 'not_contains', 'is_empty', 'is_not_empty'],
 	checkbox: ['equals', 'not_equals'],
+	hidden: ['equals', 'not_equals', 'contains', 'not_contains', 'is_empty', 'is_not_empty'],
 	page: []
 };
 
@@ -229,9 +233,9 @@ export function cleanField(f: Field): Field {
 		id: f.id,
 		type: f.type,
 		label: f.label.trim(),
-		required: f.type === 'page' ? false : f.required
+		required: f.type === 'page' || f.type === 'hidden' ? false : f.required
 	};
-	if (f.description?.trim()) out.description = f.description.trim();
+	if (f.type !== 'hidden' && f.description?.trim()) out.description = f.description.trim();
 	if (f.placeholder?.trim() && (isText(f.type) || f.type === 'number'))
 		out.placeholder = f.placeholder.trim();
 	if (isChoice(f.type))
@@ -245,7 +249,7 @@ export function cleanField(f: Field): Field {
 		if (isNum(f.min)) out.min = f.min;
 		if (isNum(f.max)) out.max = f.max;
 	}
-	if (f.condition && f.condition.rules.length > 0) {
+	if (f.type !== 'hidden' && f.condition && f.condition.rules.length > 0) {
 		out.condition = {
 			logic: f.condition.logic,
 			rules: f.condition.rules.map((r) =>
@@ -290,6 +294,7 @@ const FIELD_ERROR_TEXT: [RegExp, RegExp, (m: RegExpExecArray, p: RegExpExecArray
 		/page has no questions/,
 		() => 'Esta etapa não tem perguntas. Adicione perguntas depois dela ou remova a etapa.'
 	],
+	[/^$/, /a hidden field only accepts/, () => 'Campos ocultos aceitam só identificador e nome.'],
 	[/^$/, /a page only accepts/, () => 'Etapas aceitam só título, descrição e condição.'],
 	[
 		/^condition\.rules\[(\d+)\]\.field$/,

@@ -146,3 +146,29 @@ describe('pages', () => {
 		expect(buildPages(fields.slice(1)).map((p) => p.key)).toEqual(['pet_page', 'end']);
 	});
 });
+
+describe('hidden fields', () => {
+	const fields: Field[] = [
+		{ id: 'src', type: 'hidden', label: 'Src', required: false },
+		{
+			id: 'p',
+			type: 'page',
+			label: 'P',
+			required: false,
+			condition: {
+				logic: 'all',
+				rules: [{ field: 'src', operator: 'equals', value: 'never' }]
+			}
+		},
+		{ id: 'q', type: 'short_text', label: 'Q', required: false }
+	];
+	it('is always visible and never a page question', () => {
+		const visible = visibleFieldIds(fields, { src: 'x' });
+		expect(visible.has('src')).toBe(true);
+		expect(visible.has('q')).toBe(false);
+		expect(buildPages(fields).flatMap((p) => p.questions.map((q) => q.id))).toEqual(['q']);
+	});
+	it('feeds conditions', () => {
+		expect(visibleFieldIds(fields, { src: 'never' }).has('q')).toBe(true);
+	});
+});
