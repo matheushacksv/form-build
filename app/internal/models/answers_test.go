@@ -242,3 +242,32 @@ func TestValidateAnswersPhoneValid(t *testing.T) {
 		t.Fatalf("clean=%v errs=%v", clean, errs)
 	}
 }
+
+func TestValidateAnswersHidden(t *testing.T) {
+	fields := []Field{
+		{ID: "src", Type: FieldHidden, Label: "Src"},
+		{ID: "p", Type: FieldPage, Label: "P", Condition: &Condition{Logic: LogicAll,
+			Rules: []Rule{{Field: "src", Operator: OpEquals, Value: "never"}}}},
+		{ID: "h2", Type: FieldHidden, Label: "H2"},
+		{ID: "q", Type: FieldShortText, Label: "Q", Required: true},
+	}
+	cleaned, errs := ValidateAnswers(fields, map[string]any{"src": "insta", "h2": "kept"})
+	if len(errs) != 0 {
+		t.Fatalf("unexpected %v", errs)
+	}
+	if cleaned["src"] != "insta" || cleaned["h2"] != "kept" {
+		t.Fatalf("hidden answers lost: %v", cleaned)
+	}
+	_, errs = ValidateAnswers(fields, map[string]any{"src": float64(1), "q": "x"})
+	if len(errs) != 1 || !strings.Contains(errs[0], "answers.src: has invalid value") {
+		t.Fatalf("got %v", errs)
+	}
+	_, errs = ValidateAnswers(fields, map[string]any{"src": strings.Repeat("a", 1001), "q": "x"})
+	if len(errs) != 1 || !strings.Contains(errs[0], "answers.src: must be at most 1000") {
+		t.Fatalf("got %v", errs)
+	}
+	cleaned, errs = ValidateAnswers(fields, map[string]any{"q": "x"})
+	if len(errs) != 0 || cleaned["src"] != nil {
+		t.Fatalf("optional hidden: %v %v", cleaned, errs)
+	}
+}
