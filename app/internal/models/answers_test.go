@@ -119,6 +119,10 @@ func TestValidateAnswersTypesAndLimits(t *testing.T) {
 	}{
 		{"text type", Field{ID: "f", Type: FieldShortText}, float64(2), "invalid value"},
 		{"email invalid", Field{ID: "f", Type: FieldEmail}, "bad", "invalid value"},
+		{"phone no plus", Field{ID: "f", Type: FieldPhone}, "5511999998888", "invalid value"},
+		{"phone formatted", Field{ID: "f", Type: FieldPhone}, "+55 (11) 99999-8888", "invalid value"},
+		{"phone too long", Field{ID: "f", Type: FieldPhone}, "+5511999998888777", "invalid value"},
+		{"phone type", Field{ID: "f", Type: FieldPhone}, float64(5511), "invalid value"},
 		{"number type", Field{ID: "f", Type: FieldNumber}, "2", "invalid value"},
 		{"number min", Field{ID: "f", Type: FieldNumber, Min: &min}, float64(0), "must be >= 1"},
 		{"number max", Field{ID: "f", Type: FieldNumber, Max: &max}, float64(6), "must be <= 5"},
@@ -172,5 +176,69 @@ func TestValidateAnswersUnknownErrorsSorted(t *testing.T) {
 	want := []string{"answers.a: unknown field", "answers.m: unknown field", "answers.z: unknown field"}
 	if !reflect.DeepEqual(errs, want) {
 		t.Fatalf("got %v, want %v", errs, want)
+	}
+}
+
+func TestValidateAnswersPages(t *testing.T) {
+	fields := []Field{
+		{ID: "has_pet", Type: FieldSingleChoice, Label: "Has pet?", Required: true,
+			Options: []Option{{Value: "yes", Label: "Yes"}, {Value: "no", Label: "No"}}},
+		{ID: "pet_page", Type: FieldPage, Label: "Your pet",
+			Condition: &Condition{Logic: LogicAll, Rules: []Rule{{Field: "has_pet", Operator: OpEquals, Value: "yes"}}}},
+		{ID: "pet_name", Type: FieldShortText, Label: "Name", Required: true},
+		{ID: "end", Type: FieldPage, Label: "Done"},
+		{ID: "comment", Type: FieldLongText, Label: "Comment"},
+	}
+	if errs := ValidateFields(fields); len(errs) > 0 {
+		t.Fatalf("definition should be valid: %v", errs)
+	}
+
+	// Hidden page: its required question is skipped and its answers dropped.
+	cleaned, errs := ValidateAnswers(fields, map[string]any{"has_pet": "no", "pet_name": "Rex", "comment": "hi"})
+	if len(errs) > 0 {
+		t.Fatalf("unexpected errors: %v", errs)
+	}
+	if _, ok := cleaned["pet_name"]; ok || cleaned["comment"] != "hi" {
+		t.Fatalf("cleaned = %v", cleaned)
+	}
+
+	// Visible page: its required question applies.
+	_, errs = ValidateAnswers(fields, map[string]any{"has_pet": "yes"})
+	if len(errs) != 1 || errs[0] != "answers.pet_name: is required" {
+		t.Fatalf("errs = %v", errs)
+	}
+
+	// A page id is not an answerable field.
+	_, errs = ValidateAnswers(fields, map[string]any{"has_pet": "no", "end": "x"})
+	if len(errs) != 1 || errs[0] != "answers.end: unknown field" {
+		t.Fatalf("errs = %v", errs)
+	}
+}
+
+func TestValidateFieldsPages(t *testing.T) {
+	q := Field{ID: "q", Type: FieldShortText, Label: "Q"}
+	cases := map[string]struct {
+		fields []Field
+		want   string
+	}{
+		"empty page at end":   {[]Field{q, {ID: "p", Type: FieldPage}}, "page has no questions"},
+		"two pages in a row":  {[]Field{{ID: "p1", Type: FieldPage}, {ID: "p2", Type: FieldPage}, q}, "page has no questions"},
+		"page with required":  {[]Field{{ID: "p", Type: FieldPage, Required: true}, q}, "only accepts"},
+		"rule targets a page": {[]Field{{ID: "p", Type: FieldPage}, {ID: "q", Type: FieldShortText, Label: "Q", Condition: &Condition{Logic: LogicAll, Rules: []Rule{{Field: "p", Operator: OpIsEmpty}}}}}, "is a page"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			errs := ValidateFields(tc.fields)
+			if !strings.Contains(strings.Join(errs, "\n"), tc.want) {
+				t.Fatalf("want %q in %v", tc.want, errs)
+			}
+		})
+	}
+}
+
+func TestValidateAnswersPhoneValid(t *testing.T) {
+	clean, errs := ValidateAnswers([]Field{{ID: "p", Type: FieldPhone}}, map[string]any{"p": "+5511999998888"})
+	if len(errs) != 0 || clean["p"] != "+5511999998888" {
+		t.Fatalf("clean=%v errs=%v", clean, errs)
 	}
 }

@@ -1,0 +1,133 @@
+package models
+
+import (
+	"fmt"
+	"net/url"
+	"path"
+	"regexp"
+	"strings"
+)
+
+type EndingType string
+
+const (
+	// EndingMessage shows the platform's confirmation screen, optionally customized.
+	// It is also what an empty Type means.
+	EndingMessage EndingType = "message"
+	// EndingRedirect sends the respondent to RedirectURL after submitting.
+	EndingRedirect EndingType = "redirect"
+)
+
+const (
+	maxEndingTitle   = 200
+	maxEndingMessage = 5000
+	maxEndingLabel   = 60
+	maxURLLength     = 2000
+)
+
+// Ending configures what respondents see after submitting. The zero value is the
+// default confirmation screen. It is part of the working copy and is frozen into
+// each published version like the fields.
+type Ending struct {
+	Type    EndingType `json:"type,omitempty"`
+	Title   string     `json:"title,omitempty"`
+	Message string     `json:"message,omitempty"` // plain text, line breaks kept
+	// ImageURL is shown above the message: an http(s) link or an uploaded file
+	// path ("/files/<id>", see UploadPathPattern).
+	ImageURL string `json:"image_url,omitempty"`
+	// VideoURL is a YouTube or Vimeo link, or a direct .mp4/.webm/.ogg file.
+	VideoURL string `json:"video_url,omitempty"`
+	// Optional call-to-action button; label and URL go together.
+	ButtonLabel string `json:"button_label,omitempty"`
+	ButtonURL   string `json:"button_url,omitempty"`
+	// HideSubmitAnother removes the "submit another response" link.
+	HideSubmitAnother bool `json:"hide_submit_another,omitempty"`
+
+	RedirectURL string `json:"redirect_url,omitempty"`
+}
+
+var (
+	youTubeHosts   = []string{"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtube-nocookie.com"}
+	vimeoHosts     = []string{"vimeo.com", "www.vimeo.com", "player.vimeo.com"}
+	videoFileExt   = regexp.MustCompile(`(?i)\.(mp4|webm|ogg)$`)
+	errNotHTTPLink = "must be a full http(s) link"
+
+	// UploadPathPattern matches files served by the API (GET /files/:id).
+	UploadPathPattern = regexp.MustCompile(`^/files/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+)
+
+// ValidateEnding returns problems as "ending.<field>: <message>".
+func ValidateEnding(e Ending) []string {
+	var errs []string
+	add := func(field, format string, args ...any) {
+		errs = append(errs, "ending."+field+": "+fmt.Sprintf(format, args...))
+	}
+	checkURL := func(field, raw string) *url.URL {
+		if raw == "" {
+			return nil
+		}
+		u, ok := parseHTTPURL(raw)
+		if !ok {
+			add(field, "%s", errNotHTTPLink)
+		}
+		return u
+	}
+
+	switch e.Type {
+	case "", EndingMessage:
+		if len([]rune(e.Title)) > maxEndingTitle {
+			add("title", "must be at most %d characters", maxEndingTitle)
+		}
+		if len([]rune(e.Message)) > maxEndingMessage {
+			add("message", "must be at most %d characters", maxEndingMessage)
+		}
+		if !UploadPathPattern.MatchString(e.ImageURL) {
+			checkURL("image_url", e.ImageURL)
+		}
+		if u := checkURL("video_url", e.VideoURL); u != nil && !isSupportedVideo(u) {
+			add("video_url", "must be a YouTube or Vimeo link, or a .mp4/.webm/.ogg file")
+		}
+		checkURL("button_url", e.ButtonURL)
+		if len([]rune(e.ButtonLabel)) > maxEndingLabel {
+			add("button_label", "must be at most %d characters", maxEndingLabel)
+		}
+		if (strings.TrimSpace(e.ButtonLabel) == "") != (e.ButtonURL == "") {
+			add("button", "label and link go together")
+		}
+		if e.RedirectURL != "" {
+			add("redirect_url", "only allowed when type is redirect")
+		}
+	case EndingRedirect:
+		if e.RedirectURL == "" {
+			add("redirect_url", "is required")
+		} else {
+			checkURL("redirect_url", e.RedirectURL)
+		}
+	default:
+		add("type", "unknown type %q", e.Type)
+	}
+	return errs
+}
+
+// parseHTTPURL accepts only absolute http(s) URLs with a host, so stored links can
+// never run script (javascript:, data:) when rendered or followed.
+func parseHTTPURL(raw string) (*url.URL, bool) {
+	if len(raw) > maxURLLength || strings.TrimSpace(raw) != raw {
+		return nil, false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, false
+	}
+	return u, true
+}
+
+func isSupportedVideo(u *url.URL) bool {
+	host := strings.ToLower(u.Hostname())
+	for _, h := range append(youTubeHosts, vimeoHosts...) {
+		if host == h {
+			return true
+		}
+	}
+	return videoFileExt.MatchString(path.Clean(u.Path))
+}

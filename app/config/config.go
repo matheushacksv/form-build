@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"time"
 
@@ -14,6 +15,19 @@ type Config struct {
 	GinMode     string
 	JWTSecret   string
 	JWTTTL      time.Duration
+	// AllowSignup enables public POST /users. Off unless ALLOW_SIGNUP=true.
+	AllowSignup bool
+
+	MinioEndpoint string
+	MinioUser     string
+	MinioPassword string
+	MinioBucket   string
+	MinioUseSSL   bool
+
+	// UploadOrphanTTL is how long an unused upload is kept before cleanup.
+	UploadOrphanTTL time.Duration
+	// UploadCleanupInterval is how often cleanup runs; 0 disables it.
+	UploadCleanupInterval time.Duration
 }
 
 func Load() (*Config, error) {
@@ -25,7 +39,21 @@ func Load() (*Config, error) {
 		Port:        os.Getenv("PORT"),
 		DatabaseURL: os.Getenv("DATABASE_URL"),
 		GinMode:     os.Getenv("GIN_MODE"),
+		AllowSignup: os.Getenv("ALLOW_SIGNUP") == "true",
 		JWTSecret:   os.Getenv("JWT_SECRET"),
+
+		MinioEndpoint: os.Getenv("MINIO_ENDPOINT"),
+		MinioUser:     os.Getenv("MINIO_ROOT_USER"),
+		MinioPassword: os.Getenv("MINIO_ROOT_PASSWORD"),
+		MinioBucket:   os.Getenv("MINIO_BUCKET"),
+		MinioUseSSL:   os.Getenv("MINIO_USE_SSL") == "true",
+	}
+
+	if cfg.MinioEndpoint == "" || cfg.MinioUser == "" || cfg.MinioPassword == "" {
+		return nil, errors.New("MINIO_ENDPOINT, MINIO_ROOT_USER and MINIO_ROOT_PASSWORD are required")
+	}
+	if cfg.MinioBucket == "" {
+		cfg.MinioBucket = "form-uploads"
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -45,6 +73,14 @@ func Load() (*Config, error) {
 		cfg.JWTTTL = ttl
 	}
 
+	var err error
+	if cfg.UploadOrphanTTL, err = durationEnv("UPLOAD_ORPHAN_TTL", 24*time.Hour); err != nil {
+		return nil, err
+	}
+	if cfg.UploadCleanupInterval, err = durationEnv("UPLOAD_CLEANUP_INTERVAL", time.Hour); err != nil {
+		return nil, err
+	}
+
 	if cfg.Port == "" {
 		cfg.Port = "8080"
 	}
@@ -54,4 +90,17 @@ func Load() (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// durationEnv reads a non-negative duration such as "30m" or "24h".
+func durationEnv(name string, def time.Duration) (time.Duration, error) {
+	v := os.Getenv(name)
+	if v == "" {
+		return def, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("%s must be a duration like 30m or 24h", name)
+	}
+	return d, nil
 }

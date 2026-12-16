@@ -1,0 +1,56 @@
+package models
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestValidateEnding(t *testing.T) {
+	cases := []struct {
+		name   string
+		ending Ending
+		want   string // substring of the joined problems; "" means valid
+	}{
+		{"default", Ending{}, ""},
+		{"custom message", Ending{Title: "Valeu!", Message: "Até logo", ImageURL: "https://x.com/a.png",
+			VideoURL: "https://youtu.be/abc", ButtonLabel: "Site", ButtonURL: "https://x.com"}, ""},
+		{"uploaded image", Ending{ImageURL: "/files/01a28016-1921-7d85-b6e6-b58739b47ddc"}, ""},
+		{"other path", Ending{ImageURL: "/files/../etc"}, "ending.image_url"},
+		{"vimeo", Ending{VideoURL: "https://vimeo.com/123"}, ""},
+		{"video file", Ending{VideoURL: "https://cdn.x.com/v/intro.MP4"}, ""},
+		{"video page", Ending{VideoURL: "https://x.com/watch"}, "ending.video_url: must be a YouTube"},
+		{"javascript image", Ending{ImageURL: "javascript:alert(1)"}, "ending.image_url: must be a full http(s) link"},
+		{"relative button", Ending{ButtonLabel: "Ir", ButtonURL: "/x"}, "ending.button_url"},
+		{"label without link", Ending{ButtonLabel: "Ir"}, "ending.button: label and link go together"},
+		{"redirect", Ending{Type: EndingRedirect, RedirectURL: "https://x.com/obrigado?a=1"}, ""},
+		{"redirect missing", Ending{Type: EndingRedirect}, "ending.redirect_url: is required"},
+		{"redirect data url", Ending{Type: EndingRedirect, RedirectURL: "data:text/html,x"}, "ending.redirect_url: must be"},
+		{"redirect on message", Ending{RedirectURL: "https://x.com"}, "only allowed when type is redirect"},
+		{"unknown type", Ending{Type: "popup"}, `ending.type: unknown type "popup"`},
+		{"long title", Ending{Title: strings.Repeat("a", 201)}, "ending.title"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := strings.Join(ValidateEnding(tc.ending), "\n")
+			if tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
+				t.Fatalf("want %q, got %q", tc.want, got)
+			}
+		})
+	}
+}
+
+func TestValidateFieldsDefaultCountry(t *testing.T) {
+	ok := ValidateFields([]Field{{ID: "p", Type: FieldPhone, Label: "Tel", DefaultCountry: "PT"}})
+	if len(ok) != 0 {
+		t.Fatalf("unexpected %v", ok)
+	}
+	bad := strings.Join(ValidateFields([]Field{
+		{ID: "p", Type: FieldPhone, Label: "Tel", DefaultCountry: "bra"},
+		{ID: "t", Type: FieldShortText, Label: "T", DefaultCountry: "BR"},
+	}), "\n")
+	for _, want := range []string{"fields[0].default_country: must be a 2-letter", "fields[1].default_country: only allowed for phone"} {
+		if !strings.Contains(bad, want) {
+			t.Fatalf("want %q in %q", want, bad)
+		}
+	}
+}

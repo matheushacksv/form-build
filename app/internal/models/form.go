@@ -2,16 +2,47 @@ package models
 
 import "time"
 
+// Form is the owner's view. Title, Description and Fields are the editable working
+// copy; respondents see the frozen FormVersion number PublishedVersion.
 type Form struct {
 	ID          string     `json:"id"`
 	OwnerID     string     `json:"owner_id"`
 	Title       string     `json:"title"`
 	Description string     `json:"description"`
 	Fields      []Field    `json:"fields"`
+	Ending      Ending     `json:"ending"`
 	Status      string     `json:"status"`
 	PublishedAt *time.Time `json:"published_at"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	// PublishedVersion is the latest published version; nil if never published.
+	PublishedVersion *int `json:"published_version"`
+	// HasUnpublishedChanges reports whether the working copy differs from PublishedVersion.
+	HasUnpublishedChanges bool `json:"has_unpublished_changes"`
+	// Problems lists what must be fixed before publishing (see ValidateForm).
+	// Drafts can be saved with problems so the editor can autosave.
+	Problems  []string  `json:"problems"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// CheckProblems fills Problems from the working copy.
+func (f *Form) CheckProblems() {
+	f.Problems = append(ValidateForm(f.Title, f.Fields), ValidateEnding(f.Ending)...)
+	if f.Problems == nil {
+		f.Problems = []string{}
+	}
+}
+
+// FormVersion is an immutable snapshot taken when the form is published.
+type FormVersion struct {
+	ID            string    `json:"-"`
+	FormID        string    `json:"form_id"`
+	Version       int       `json:"version"`
+	Title         string    `json:"title"`
+	Description   string    `json:"description"`
+	Fields        []Field   `json:"fields"`
+	Ending        Ending    `json:"ending"`
+	PublishedAt   time.Time `json:"published_at"`
+	ResponseCount int       `json:"response_count"`
 }
 
 const (
@@ -23,9 +54,11 @@ const (
 // PublicForm is the view of a published form served without authentication.
 type PublicForm struct {
 	ID          string  `json:"id"`
+	Version     int     `json:"version"`
 	Title       string  `json:"title"`
 	Description string  `json:"description"`
 	Fields      []Field `json:"fields"`
+	Ending      Ending  `json:"ending"`
 }
 
 // FormSummary is the list view of a form, without its fields.
@@ -46,11 +79,18 @@ const (
 	FieldShortText      FieldType = "short_text"
 	FieldLongText       FieldType = "long_text"
 	FieldEmail          FieldType = "email"
+	FieldPhone          FieldType = "phone" // answers use E.164: "+" country code and number, digits only
 	FieldNumber         FieldType = "number"
 	FieldDate           FieldType = "date" // answers and condition values use YYYY-MM-DD
 	FieldSingleChoice   FieldType = "single_choice"
 	FieldMultipleChoice FieldType = "multiple_choice"
 	FieldCheckbox       FieldType = "checkbox" // single yes/no box
+
+	// FieldPage is not a question: it starts a new page (step) of a multi-page
+	// form. Label/Description are the page title and intro; Condition decides
+	// whether the whole page is shown. Questions before the first page marker
+	// form an implicit first page.
+	FieldPage FieldType = "page"
 )
 
 // Field is one question of a form. Fields are rendered in slice order.
@@ -70,6 +110,10 @@ type Field struct {
 	// Text length limits (short_text, long_text, email).
 	MinLength *int `json:"min_length,omitempty"`
 	MaxLength *int `json:"max_length,omitempty"`
+
+	// DefaultCountry (phone only) is the ISO 3166-1 alpha-2 code preselected in the
+	// country picker, e.g. "BR". Empty means the app default.
+	DefaultCountry string `json:"default_country,omitempty"`
 
 	// Value limits (number).
 	Min *float64 `json:"min,omitempty"`

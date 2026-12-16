@@ -17,5 +17,21 @@ services:
       timeout: 5s
       retries: 10
 
+  # Object storage for uploads. Only the API talks to it; files are served by GET /files/:id.
+  # Host ports 9010/9011 (9000/9001 are often taken by other projects).
+  form-minio:
+    image: cgr.dev/chainguard/minio:latest
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "9010:9000" # S3 API
+      - "9011:9001" # web console
+    volumes:
+      - minio_data:/data
+
 volumes:
   postgres_data:
+  minio_data:

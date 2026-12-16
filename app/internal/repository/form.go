@@ -2,13 +2,24 @@ package repository
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"form/internal/models"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const formColumns = `id, owner_id, title, description, fields, status, published_at, created_at, updated_at`
+// formSelect reads a form plus whether its working copy differs from the
+// latest published version (jsonb <> compares semantically).
+const formSelect = `SELECT f.id, f.owner_id, f.title, f.description, f.fields, f.ending, f.status,
+		f.published_at, f.published_version,
+		(v.id IS NOT NULL AND (v.title <> f.title OR v.description <> f.description
+			OR v.fields <> f.fields OR v.ending <> f.ending)),
+		f.created_at, f.updated_at
+	FROM forms f
+	LEFT JOIN form_versions v ON v.form_id = f.id AND v.version = f.published_version`
+
+const versionColumns = `v.id, v.form_id, v.version, v.title, v.description, v.fields, v.ending, v.published_at`
 
 type FormRepository struct {
 	pool *pgxpool.Pool
@@ -18,70 +29,40 @@ func NewFormRepository(pool *pgxpool.Pool) *FormRepository {
 	return &FormRepository{pool: pool}
 }
 
+func scanForm(row pgx.Row) (*models.Form, error) {
+	f := &models.Form{}
+	err := row.Scan(&f.ID, &f.OwnerID, &f.Title, &f.Description, &f.Fields, &f.Ending, &f.Status,
+		&f.PublishedAt, &f.PublishedVersion, &f.HasUnpublishedChanges, &f.CreatedAt, &f.UpdatedAt)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	f.CheckProblems()
+	return f, nil
+}
+
+func scanVersion(row pgx.Row) (*models.FormVersion, error) {
+	v := &models.FormVersion{}
+	err := row.Scan(&v.ID, &v.FormID, &v.Version, &v.Title, &v.Description, &v.Fields, &v.Ending, &v.PublishedAt)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return v, nil
+}
+
 func (r *FormRepository) Create(ctx context.Context, f *models.Form) error {
 	err := r.pool.QueryRow(
 		ctx,
-		`INSERT INTO forms (owner_id, title, description, fields)
-		VALUES ($1, $2, $3, $4)
-		RETURNING id, status, published_at, created_at, updated_at`,
-		f.OwnerID, f.Title, f.Description, f.Fields,
-	).Scan(&f.ID, &f.Status, &f.PublishedAt, &f.CreatedAt, &f.UpdatedAt)
+		`INSERT INTO forms (owner_id, title, description, fields, ending)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING id, status, published_at, published_version, created_at, updated_at`,
+		f.OwnerID, f.Title, f.Description, f.Fields, f.Ending,
+	).Scan(&f.ID, &f.Status, &f.PublishedAt, &f.PublishedVersion, &f.CreatedAt, &f.UpdatedAt)
 	return mapError(err)
 }
 
 // Get returns the form only if it belongs to ownerID; otherwise ErrNotFound.
 func (r *FormRepository) Get(ctx context.Context, id, ownerID string) (*models.Form, error) {
-	f := &models.Form{}
-	err := r.pool.QueryRow(
-		ctx,
-		`SELECT `+formColumns+`
-		FROM forms
-		WHERE id = $1 AND owner_id = $2`,
-		id, ownerID,
-	).Scan(scanDest(f)...)
-	if err != nil {
-		return nil, mapError(err)
-	}
-	return f, nil
-}
-
-func scanDest(f *models.Form) []any {
-	return []any{&f.ID, &f.OwnerID, &f.Title, &f.Description, &f.Fields, &f.Status, &f.PublishedAt, &f.CreatedAt, &f.UpdatedAt}
-}
-
-// GetPublished returns the form only if it is published; otherwise ErrNotFound.
-func (r *FormRepository) GetPublished(ctx context.Context, id string) (*models.Form, error) {
-	f := &models.Form{}
-	err := r.pool.QueryRow(
-		ctx,
-		`SELECT `+formColumns+`
-		FROM forms
-		WHERE id = $1 AND status = 'published'`,
-		id,
-	).Scan(scanDest(f)...)
-	if err != nil {
-		return nil, mapError(err)
-	}
-	return f, nil
-}
-
-// SetStatus moves an owned form to status. Transition rules are the caller's.
-func (r *FormRepository) SetStatus(ctx context.Context, id, ownerID, status string) (*models.Form, error) {
-	f := &models.Form{}
-	err := r.pool.QueryRow(
-		ctx,
-		`UPDATE forms SET
-			status = $3,
-			published_at = CASE WHEN $3 = 'published' THEN now() ELSE published_at END,
-			updated_at = now()
-		WHERE id = $1 AND owner_id = $2
-		RETURNING `+formColumns,
-		id, ownerID, status,
-	).Scan(scanDest(f)...)
-	if err != nil {
-		return nil, mapError(err)
-	}
-	return f, nil
+	return scanForm(r.pool.QueryRow(ctx, formSelect+` WHERE f.id = $1 AND f.owner_id = $2`, id, ownerID))
 }
 
 func (r *FormRepository) ListByOwner(ctx context.Context, ownerID string, limit, offset int) ([]models.FormSummary, error) {
@@ -111,33 +92,139 @@ func (r *FormRepository) ListByOwner(ctx context.Context, ownerID string, limit,
 	return forms, rows.Err()
 }
 
-// Update replaces title, description and fields of a draft form owned by
-// f.OwnerID. Returns ErrFormNotEditable if the form exists but is not a draft.
-func (r *FormRepository) Update(ctx context.Context, f *models.Form) error {
-	err := r.pool.QueryRow(
+// Update replaces the working copy (title, description, fields, ending) of an owned form.
+// Published versions are never touched, so this is allowed in any status.
+func (r *FormRepository) Update(ctx context.Context, f *models.Form) (*models.Form, error) {
+	tag, err := r.pool.Exec(
 		ctx,
-		`UPDATE forms SET
-			title = $3,
-			description = $4,
-			fields = $5,
-			updated_at = now()
-		WHERE id = $1 AND owner_id = $2 AND status = 'draft'
-		RETURNING status, published_at, created_at, updated_at`,
-		f.ID, f.OwnerID, f.Title, f.Description, f.Fields,
-	).Scan(&f.Status, &f.PublishedAt, &f.CreatedAt, &f.UpdatedAt)
-	err = mapError(err)
-	if errors.Is(err, ErrNotFound) {
-		var exists bool
-		qerr := r.pool.QueryRow(
-			ctx,
-			`SELECT EXISTS (SELECT 1 FROM forms WHERE id = $1 AND owner_id = $2)`,
-			f.ID, f.OwnerID,
-		).Scan(&exists)
-		if qerr == nil && exists {
-			return ErrFormNotEditable
-		}
+		`UPDATE forms SET title = $3, description = $4, fields = $5, ending = $6, updated_at = now()
+		WHERE id = $1 AND owner_id = $2`,
+		f.ID, f.OwnerID, f.Title, f.Description, f.Fields, f.Ending,
+	)
+	if err != nil {
+		return nil, mapError(err)
 	}
-	return err
+	if tag.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return r.Get(ctx, f.ID, f.OwnerID)
+}
+
+// Publish makes the working copy live. It freezes a new version when the form was
+// never published or has unpublished changes; otherwise it only reopens a closed form.
+func (r *FormRepository) Publish(ctx context.Context, id, ownerID string) (*models.Form, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
+
+	// Lock the form row so concurrent publishes cannot pick the same version number.
+	f, err := scanForm(tx.QueryRow(ctx, formSelect+` WHERE f.id = $1 AND f.owner_id = $2 FOR UPDATE OF f`, id, ownerID))
+	if err != nil {
+		return nil, err
+	}
+	if len(f.Fields) == 0 {
+		return nil, ErrFormEmpty
+	}
+	if len(f.Problems) > 0 {
+		return nil, &models.ValidationError{Details: f.Problems}
+	}
+
+	needsVersion := f.PublishedVersion == nil || f.HasUnpublishedChanges
+	if !needsVersion && f.Status == models.FormPublished {
+		return nil, ErrNothingToPublish
+	}
+
+	if needsVersion {
+		next := 1
+		if f.PublishedVersion != nil {
+			next = *f.PublishedVersion + 1
+		}
+		if _, err := tx.Exec(
+			ctx,
+			`INSERT INTO form_versions (form_id, version, title, description, fields, ending)
+			SELECT id, $2, title, description, fields, ending FROM forms WHERE id = $1`,
+			id, next,
+		); err != nil {
+			return nil, fmt.Errorf("insert version: %w", err)
+		}
+		if _, err := tx.Exec(
+			ctx,
+			`UPDATE forms SET status = 'published', published_version = $2, published_at = now(), updated_at = now()
+			WHERE id = $1`,
+			id, next,
+		); err != nil {
+			return nil, fmt.Errorf("publish: %w", err)
+		}
+	} else if _, err := tx.Exec(ctx, `UPDATE forms SET status = 'published', updated_at = now() WHERE id = $1`, id); err != nil {
+		return nil, fmt.Errorf("reopen: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return r.Get(ctx, id, ownerID)
+}
+
+// Close stops a published form from accepting responses.
+func (r *FormRepository) Close(ctx context.Context, id, ownerID string) (*models.Form, error) {
+	tag, err := r.pool.Exec(
+		ctx,
+		`UPDATE forms SET status = 'closed', updated_at = now()
+		WHERE id = $1 AND owner_id = $2 AND status = 'published'`,
+		id, ownerID,
+	)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	if tag.RowsAffected() == 0 {
+		if _, err := r.Get(ctx, id, ownerID); err != nil {
+			return nil, err
+		}
+		return nil, ErrInvalidState
+	}
+	return r.Get(ctx, id, ownerID)
+}
+
+// GetLiveVersion returns a version of a published form for respondents.
+// version 0 means the latest published version. ErrNotFound unless the form is
+// published and the version exists.
+func (r *FormRepository) GetLiveVersion(ctx context.Context, formID string, version int) (*models.FormVersion, error) {
+	return scanVersion(r.pool.QueryRow(
+		ctx,
+		`SELECT `+versionColumns+`
+		FROM forms f
+		JOIN form_versions v ON v.form_id = f.id AND v.version = COALESCE(NULLIF($2::int, 0), f.published_version)
+		WHERE f.id = $1 AND f.status = 'published'`,
+		formID, version,
+	))
+}
+
+// ListVersions returns every published version of a form, newest first, with response counts.
+func (r *FormRepository) ListVersions(ctx context.Context, formID string) ([]models.FormVersion, error) {
+	rows, err := r.pool.Query(
+		ctx,
+		`SELECT `+versionColumns+`, (SELECT count(*) FROM responses WHERE version_id = v.id)
+		FROM form_versions v
+		WHERE v.form_id = $1
+		ORDER BY v.version DESC`,
+		formID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []models.FormVersion{}
+	for rows.Next() {
+		var v models.FormVersion
+		if err := rows.Scan(&v.ID, &v.FormID, &v.Version, &v.Title, &v.Description, &v.Fields, &v.Ending, &v.PublishedAt, &v.ResponseCount); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 func (r *FormRepository) Delete(ctx context.Context, id, ownerID string) error {

@@ -7,6 +7,8 @@ import "time"
 type Response struct {
 	ID          string         `json:"id"`
 	FormID      string         `json:"form_id"`
+	VersionID   string         `json:"-"`
+	Version     int            `json:"version"`
 	Answers     map[string]any `json:"answers"`
 	SubmittedAt time.Time      `json:"submitted_at"`
 }

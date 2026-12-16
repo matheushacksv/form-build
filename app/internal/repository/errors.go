@@ -11,8 +11,10 @@ var (
 	ErrNotFound   = errors.New("not found")
 	ErrEmailTaken = errors.New("email already registered")
 
-	// ErrFormNotEditable: the form exists for the owner but is not a draft.
-	ErrFormNotEditable = errors.New("form is not a draft")
+	// Publish/close state errors.
+	ErrFormEmpty        = errors.New("form has no fields")
+	ErrNothingToPublish = errors.New("form is already published with no changes")
+	ErrInvalidState     = errors.New("invalid status transition")
 )
 
 // mapError converts driver errors into repository sentinel errors.

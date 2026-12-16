@@ -7,6 +7,7 @@ import (
 	"form/internal/repository"
 	"log"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 )
@@ -15,13 +16,16 @@ const maxResponseBodyBytes = 1 << 20 // 1 MiB
 
 type responseRequest struct {
 	Answers map[string]any `json:"answers" binding:"required"`
+	// Version the respondent loaded. Optional; when set it must be the live
+	// version, otherwise 409 so the client reloads the updated form.
+	Version int `json:"version"`
 }
 
 // SubmitResponse stores a public submission to a published form.
 func SubmitResponse(forms *repository.FormRepository, responses *repository.ResponseRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ctx := c.Request.Context()
-		form, err := forms.GetPublished(ctx, c.Param("id"))
+		live, err := forms.GetLiveVersion(ctx, c.Param("id"), 0)
 		if err != nil {
 			respondFormError(c, "submit response", err)
 			return
@@ -33,19 +37,23 @@ func SubmitResponse(forms *repository.FormRepository, responses *repository.Resp
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid input"})
 			return
 		}
+		if req.Version != 0 && req.Version != live.Version {
+			c.JSON(http.StatusConflict, gin.H{"error": "form was updated", "version": live.Version})
+			return
+		}
 
-		cleaned, errs := models.ValidateAnswers(form.Fields, req.Answers)
+		cleaned, errs := models.ValidateAnswers(live.Fields, req.Answers)
 		if len(errs) > 0 {
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "invalid answers", "details": errs})
 			return
 		}
 
-		resp := &models.Response{FormID: form.ID, Answers: cleaned}
+		resp := &models.Response{FormID: live.FormID, VersionID: live.ID, Answers: cleaned}
 		if err := responses.Create(ctx, resp); err != nil {
 			respondResponseError(c, "create response", err)
 			return
 		}
-		c.JSON(http.StatusCreated, gin.H{"id": resp.ID, "submitted_at": resp.SubmittedAt})
+		c.JSON(http.StatusCreated, gin.H{"id": resp.ID, "version": live.Version, "submitted_at": resp.SubmittedAt})
 	}
 }
 
@@ -65,11 +73,16 @@ func ListResponses(forms *repository.FormRepository, responses *repository.Respo
 		if !ok {
 			return
 		}
+		version, err := strconv.Atoi(c.DefaultQuery("version", "0"))
+		if err != nil || version < 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "version must be a positive integer"})
+			return
+		}
 		form, ok := ownedForm(c, forms, "list responses")
 		if !ok {
 			return
 		}
-		list, err := responses.ListByForm(c.Request.Context(), form.ID, limit, offset)
+		list, err := responses.ListByForm(c.Request.Context(), form.ID, version, limit, offset)
 		if err != nil {
 			respondResponseError(c, "list responses", err)
 			return

@@ -7,7 +7,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const responseColumns = `id, form_id, answers, submitted_at`
+// responseSelect joins the version so each response reports the version number it answered.
+const responseSelect = `SELECT r.id, r.form_id, r.version_id, v.version, r.answers, r.submitted_at
+	FROM responses r
+	JOIN form_versions v ON v.id = r.version_id`
 
 type ResponseRepository struct {
 	pool *pgxpool.Pool
@@ -17,27 +20,31 @@ func NewResponseRepository(pool *pgxpool.Pool) *ResponseRepository {
 	return &ResponseRepository{pool: pool}
 }
 
+func scanResponse(scan func(...any) error, x *models.Response) error {
+	return scan(&x.ID, &x.FormID, &x.VersionID, &x.Version, &x.Answers, &x.SubmittedAt)
+}
+
+// Create stores a response; resp.FormID, VersionID and Answers must be set.
 func (r *ResponseRepository) Create(ctx context.Context, resp *models.Response) error {
 	err := r.pool.QueryRow(
 		ctx,
-		`INSERT INTO responses (form_id, answers)
-		VALUES ($1, $2)
+		`INSERT INTO responses (form_id, version_id, answers)
+		VALUES ($1, $2, $3)
 		RETURNING id, submitted_at`,
-		resp.FormID, resp.Answers,
+		resp.FormID, resp.VersionID, resp.Answers,
 	).Scan(&resp.ID, &resp.SubmittedAt)
 	return mapError(err)
 }
 
-// ListByForm returns responses newest first.
-func (r *ResponseRepository) ListByForm(ctx context.Context, formID string, limit, offset int) ([]models.Response, error) {
+// ListByForm returns responses newest first. version 0 means all versions.
+func (r *ResponseRepository) ListByForm(ctx context.Context, formID string, version, limit, offset int) ([]models.Response, error) {
 	rows, err := r.pool.Query(
 		ctx,
-		`SELECT `+responseColumns+`
-		FROM responses
-		WHERE form_id = $1
-		ORDER BY submitted_at DESC, id DESC
-		LIMIT $2 OFFSET $3`,
-		formID, limit, offset,
+		responseSelect+`
+		WHERE r.form_id = $1 AND ($2::int = 0 OR v.version = $2)
+		ORDER BY r.submitted_at DESC, r.id DESC
+		LIMIT $3 OFFSET $4`,
+		formID, version, limit, offset,
 	)
 	if err != nil {
 		return nil, mapError(err)
@@ -47,7 +54,7 @@ func (r *ResponseRepository) ListByForm(ctx context.Context, formID string, limi
 	out := []models.Response{}
 	for rows.Next() {
 		var x models.Response
-		if err := rows.Scan(&x.ID, &x.FormID, &x.Answers, &x.SubmittedAt); err != nil {
+		if err := scanResponse(rows.Scan, &x); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -57,11 +64,7 @@ func (r *ResponseRepository) ListByForm(ctx context.Context, formID string, limi
 
 func (r *ResponseRepository) Get(ctx context.Context, formID, id string) (*models.Response, error) {
 	x := &models.Response{}
-	err := r.pool.QueryRow(
-		ctx,
-		`SELECT `+responseColumns+` FROM responses WHERE id = $1 AND form_id = $2`,
-		id, formID,
-	).Scan(&x.ID, &x.FormID, &x.Answers, &x.SubmittedAt)
+	err := scanResponse(r.pool.QueryRow(ctx, responseSelect+` WHERE r.id = $1 AND r.form_id = $2`, id, formID).Scan, x)
 	if err != nil {
 		return nil, mapError(err)
 	}

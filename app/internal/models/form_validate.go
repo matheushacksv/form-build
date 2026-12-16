@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -13,18 +14,41 @@ const (
 	MaxConditionRules = 20
 )
 
-var fieldIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+var (
+	fieldIDPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+	countryCodePattern = regexp.MustCompile(`^[A-Z]{2}$`)
+)
 
 // operatorsByType lists which condition operators each field type supports.
 var operatorsByType = map[FieldType][]Operator{
 	FieldShortText:      {OpEquals, OpNotEquals, OpContains, OpNotContains, OpIsEmpty, OpIsNotEmpty},
 	FieldLongText:       {OpEquals, OpNotEquals, OpContains, OpNotContains, OpIsEmpty, OpIsNotEmpty},
 	FieldEmail:          {OpEquals, OpNotEquals, OpContains, OpNotContains, OpIsEmpty, OpIsNotEmpty},
+	FieldPhone:          {OpEquals, OpNotEquals, OpContains, OpNotContains, OpIsEmpty, OpIsNotEmpty},
 	FieldNumber:         {OpEquals, OpNotEquals, OpGreaterThan, OpLessThan, OpIsEmpty, OpIsNotEmpty},
 	FieldDate:           {OpEquals, OpNotEquals, OpGreaterThan, OpLessThan, OpIsEmpty, OpIsNotEmpty},
 	FieldSingleChoice:   {OpEquals, OpNotEquals, OpIsEmpty, OpIsNotEmpty},
 	FieldMultipleChoice: {OpContains, OpNotContains, OpIsEmpty, OpIsNotEmpty},
 	FieldCheckbox:       {OpEquals, OpNotEquals},
+}
+
+// ValidateForm checks everything a form needs before it can be published.
+// Drafts may be saved with problems; publishing requires an empty result.
+func ValidateForm(title string, fields []Field) []string {
+	var errs []string
+	if strings.TrimSpace(title) == "" {
+		errs = append(errs, "title: is required")
+	}
+	return append(errs, ValidateFields(fields)...)
+}
+
+// ValidationError carries the ValidateForm problems that blocked an operation.
+type ValidationError struct {
+	Details []string
+}
+
+func (e *ValidationError) Error() string {
+	return "invalid form: " + strings.Join(e.Details, "; ")
 }
 
 // ValidateFields checks a form definition and returns every problem found,
@@ -55,15 +79,25 @@ func ValidateFields(fields []Field) []string {
 			add(p+".id", "duplicate id %q", f.ID)
 		}
 
-		if _, ok := operatorsByType[f.Type]; !ok {
-			add(p+".type", "unknown type %q", f.Type)
+		if f.Type == FieldPage {
+			validatePage(fields, i, p, add)
+		} else {
+			if _, ok := operatorsByType[f.Type]; !ok {
+				add(p+".type", "unknown type %q", f.Type)
+			}
+			if f.Label == "" {
+				add(p+".label", "is required")
+			}
+			validateOptions(f, p, add)
+			validateLimits(f, p, add)
+			if f.DefaultCountry != "" {
+				if f.Type != FieldPhone {
+					add(p+".default_country", "only allowed for phone")
+				} else if !countryCodePattern.MatchString(f.DefaultCountry) {
+					add(p+".default_country", "must be a 2-letter country code")
+				}
+			}
 		}
-		if f.Label == "" {
-			add(p+".label", "is required")
-		}
-
-		validateOptions(f, p, add)
-		validateLimits(f, p, add)
 
 		if f.Condition != nil {
 			validateCondition(f.Condition, earlier, p+".condition", add)
@@ -74,6 +108,19 @@ func ValidateFields(fields []Field) []string {
 		}
 	}
 	return errs
+}
+
+// validatePage checks a page marker: it holds only presentation settings and
+// must be followed by at least one question before the next page or the end.
+func validatePage(fields []Field, i int, p string, add func(string, string, ...any)) {
+	f := &fields[i]
+	if f.Required || len(f.Options) > 0 || f.Placeholder != "" || f.DefaultCountry != "" ||
+		f.MinLength != nil || f.MaxLength != nil || f.Min != nil || f.Max != nil {
+		add(p, "a page only accepts label, description and condition")
+	}
+	if i+1 == len(fields) || fields[i+1].Type == FieldPage {
+		add(p, "page has no questions")
+	}
 }
 
 func isChoice(t FieldType) bool {
@@ -160,6 +207,10 @@ func validateCondition(c *Condition, earlier map[string]*Field, p string, add fu
 			add(rp+".field", "%q must be the id of a field defined before this one", r.Field)
 			continue
 		}
+		if target.Type == FieldPage {
+			add(rp+".field", "%q is a page, not a question", r.Field)
+			continue
+		}
 		if !slices.Contains(operatorsByType[target.Type], r.Operator) {
 			add(rp+".operator", "%q not supported for %s field %q", r.Operator, target.Type, target.ID)
 			continue
@@ -180,7 +231,7 @@ func validateCondition(c *Condition, earlier map[string]*Field, p string, add fu
 // checkRuleValue verifies that a rule value matches the referenced field's type.
 func checkRuleValue(target *Field, v any) string {
 	switch target.Type {
-	case FieldShortText, FieldLongText, FieldEmail:
+	case FieldShortText, FieldLongText, FieldEmail, FieldPhone:
 		if s, ok := v.(string); !ok || s == "" {
 			return "must be a non-empty string"
 		}

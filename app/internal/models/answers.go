@@ -3,6 +3,7 @@ package models
 import (
 	"fmt"
 	"net/mail"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -153,12 +154,18 @@ func answerEmpty(v any) bool {
 
 // ValidateAnswers checks a submission against the form fields.
 // Returns the cleaned answers to store and a list of errors (empty = valid).
+// phonePattern is E.164: "+", a country code not starting with 0, at most 15 digits.
+// The minimum (8 digits) leaves room for short national numbers of small countries.
+var phonePattern = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
+
 func ValidateAnswers(fields []Field, answers map[string]any) (map[string]any, []string) {
 	cleaned := make(map[string]any)
 	var errs []string
 	known := make(map[string]bool, len(fields))
 	for _, f := range fields {
-		known[f.ID] = true
+		if f.Type != FieldPage {
+			known[f.ID] = true
+		}
 	}
 	for key := range answers {
 		if !known[key] {
@@ -170,8 +177,14 @@ func ValidateAnswers(fields []Field, answers map[string]any) (map[string]any, []
 	add := func(id, message string) {
 		errs = append(errs, fmt.Sprintf("answers.%s: %s", id, message))
 	}
+	// Questions on a hidden page are hidden too.
+	pageVisible := true
 	for _, f := range fields {
-		if !EvaluateCondition(f.Condition, cleaned) {
+		if f.Type == FieldPage {
+			pageVisible = EvaluateCondition(f.Condition, cleaned)
+			continue
+		}
+		if !pageVisible || !EvaluateCondition(f.Condition, cleaned) {
 			continue
 		}
 		value, exists := answers[f.ID]
@@ -195,6 +208,10 @@ func ValidateAnswers(fields []Field, answers map[string]any) (map[string]any, []
 				address, err := mail.ParseAddress(s)
 				valid = err == nil && address.Address == s
 			}
+		case FieldPhone:
+			var s string
+			s, valid = value.(string)
+			valid = valid && phonePattern.MatchString(s)
 		case FieldNumber:
 			var n float64
 			n, valid = value.(float64)

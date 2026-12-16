@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"form/internal/middleware"
 	"form/internal/models"
 	"form/internal/repository"
@@ -15,12 +16,15 @@ const maxFormBodyBytes = 1 << 20 // 1 MiB
 
 // formRequest is the body for both create (POST) and full replace (PUT).
 type formRequest struct {
-	Title       string         `json:"title" binding:"required,max=200"`
+	// Title may be empty while drafting; ValidateForm requires it to publish.
+	Title       string         `json:"title" binding:"max=200"`
 	Description string         `json:"description" binding:"max=2000"`
 	Fields      []models.Field `json:"fields"`
+	Ending      models.Ending  `json:"ending"`
 }
 
-// bindForm parses and validates the body, writing 400/422 on failure.
+// bindForm parses the body, writing 400/422 on failure. Only hard limits are
+// enforced here: drafts may be incomplete, and Publish runs the full validation.
 func bindForm(c *gin.Context) (*formRequest, bool) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxFormBodyBytes)
 
@@ -32,8 +36,9 @@ func bindForm(c *gin.Context) (*formRequest, bool) {
 	if req.Fields == nil {
 		req.Fields = []models.Field{}
 	}
-	if errs := models.ValidateFields(req.Fields); len(errs) > 0 {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "invalid form definition", "details": errs})
+	if len(req.Fields) > models.MaxFields {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "invalid form definition",
+			"details": []string{fmt.Sprintf("fields: at most %d fields allowed", models.MaxFields)}})
 		return nil, false
 	}
 	return &req, true
@@ -51,11 +56,13 @@ func CreateForm(repo *repository.FormRepository) gin.HandlerFunc {
 			Title:       req.Title,
 			Description: req.Description,
 			Fields:      req.Fields,
+			Ending:      req.Ending,
 		}
 		if err := repo.Create(c.Request.Context(), form); err != nil {
 			respondFormError(c, "create form", err)
 			return
 		}
+		form.CheckProblems()
 		c.JSON(http.StatusCreated, form)
 	}
 }
@@ -87,6 +94,8 @@ func GetForm(repo *repository.FormRepository) gin.HandlerFunc {
 	}
 }
 
+// UpdateForm saves the working copy. Respondents keep seeing the published
+// version until the owner publishes again.
 func UpdateForm(repo *repository.FormRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		req, ok := bindForm(c)
@@ -94,14 +103,15 @@ func UpdateForm(repo *repository.FormRepository) gin.HandlerFunc {
 			return
 		}
 
-		form := &models.Form{
+		form, err := repo.Update(c.Request.Context(), &models.Form{
 			ID:          c.Param("id"),
 			OwnerID:     middleware.UserID(c),
 			Title:       req.Title,
 			Description: req.Description,
 			Fields:      req.Fields,
-		}
-		if err := repo.Update(c.Request.Context(), form); err != nil {
+			Ending:      req.Ending,
+		})
+		if err != nil {
 			respondFormError(c, "update form", err)
 			return
 		}
@@ -109,23 +119,11 @@ func UpdateForm(repo *repository.FormRepository) gin.HandlerFunc {
 	}
 }
 
+// PublishForm freezes the working copy as a new version (when it changed) and
+// makes the form accept responses.
 func PublishForm(repo *repository.FormRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ctx, ownerID := c.Request.Context(), middleware.UserID(c)
-		form, err := repo.Get(ctx, c.Param("id"), ownerID)
-		if err != nil {
-			respondFormError(c, "publish form", err)
-			return
-		}
-		if form.Status == models.FormPublished {
-			c.JSON(http.StatusConflict, gin.H{"error": "form is already published"})
-			return
-		}
-		if len(form.Fields) == 0 {
-			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "form has no fields"})
-			return
-		}
-		form, err = repo.SetStatus(ctx, form.ID, ownerID, models.FormPublished)
+		form, err := repo.Publish(c.Request.Context(), c.Param("id"), middleware.UserID(c))
 		if err != nil {
 			respondFormError(c, "publish form", err)
 			return
@@ -136,17 +134,7 @@ func PublishForm(repo *repository.FormRepository) gin.HandlerFunc {
 
 func CloseForm(repo *repository.FormRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ctx, ownerID := c.Request.Context(), middleware.UserID(c)
-		form, err := repo.Get(ctx, c.Param("id"), ownerID)
-		if err != nil {
-			respondFormError(c, "close form", err)
-			return
-		}
-		if form.Status != models.FormPublished {
-			c.JSON(http.StatusConflict, gin.H{"error": "only published forms can be closed"})
-			return
-		}
-		form, err = repo.SetStatus(ctx, form.ID, ownerID, models.FormClosed)
+		form, err := repo.Close(c.Request.Context(), c.Param("id"), middleware.UserID(c))
 		if err != nil {
 			respondFormError(c, "close form", err)
 			return
@@ -155,19 +143,38 @@ func CloseForm(repo *repository.FormRepository) gin.HandlerFunc {
 	}
 }
 
-// GetPublicForm serves a published form without authentication.
+// ListFormVersions returns every published version with its fields and response count.
+func ListFormVersions(repo *repository.FormRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ctx := c.Request.Context()
+		if _, err := repo.Get(ctx, c.Param("id"), middleware.UserID(c)); err != nil {
+			respondFormError(c, "list versions", err)
+			return
+		}
+		versions, err := repo.ListVersions(ctx, c.Param("id"))
+		if err != nil {
+			respondFormError(c, "list versions", err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": versions})
+	}
+}
+
+// GetPublicForm serves the latest published version without authentication.
 func GetPublicForm(repo *repository.FormRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		form, err := repo.GetPublished(c.Request.Context(), c.Param("id"))
+		v, err := repo.GetLiveVersion(c.Request.Context(), c.Param("id"), 0)
 		if err != nil {
 			respondFormError(c, "get public form", err)
 			return
 		}
 		c.JSON(http.StatusOK, models.PublicForm{
-			ID:          form.ID,
-			Title:       form.Title,
-			Description: form.Description,
-			Fields:      form.Fields,
+			ID:          v.FormID,
+			Version:     v.Version,
+			Title:       v.Title,
+			Description: v.Description,
+			Fields:      v.Fields,
+			Ending:      v.Ending,
 		})
 	}
 }
@@ -189,8 +196,20 @@ func respondFormError(c *gin.Context, op string, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "form not found"})
 		return
 	}
-	if errors.Is(err, repository.ErrFormNotEditable) {
-		c.JSON(http.StatusConflict, gin.H{"error": "only draft forms can be edited"})
+	var invalid *models.ValidationError
+	if errors.As(err, &invalid) {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "invalid form definition", "details": invalid.Details})
+		return
+	}
+	switch {
+	case errors.Is(err, repository.ErrFormEmpty):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "form has no fields"})
+		return
+	case errors.Is(err, repository.ErrNothingToPublish):
+		c.JSON(http.StatusConflict, gin.H{"error": "form is already published with no changes"})
+		return
+	case errors.Is(err, repository.ErrInvalidState):
+		c.JSON(http.StatusConflict, gin.H{"error": "only published forms can be closed"})
 		return
 	}
 	log.Printf("%s: %v", op, err)

@@ -26,6 +26,11 @@ type updateUserRequest struct {
 	CurrentPassword *string `json:"current_password"`
 }
 
+// SignupDisabled answers POST /users while public signup is turned off.
+func SignupDisabled(c *gin.Context) {
+	c.JSON(http.StatusForbidden, gin.H{"error": "signup is disabled"})
+}
+
 func CreateUser(repo *repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req createUserRequest

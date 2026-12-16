@@ -4,10 +4,12 @@ import (
 	"context"
 	"form/config"
 	"form/internal/auth"
+	"form/internal/cleanup"
 	"form/internal/database"
 	"form/internal/handlers"
 	"form/internal/middleware"
 	"form/internal/repository"
+	"form/internal/storage"
 	"log"
 
 	"github.com/gin-gonic/gin"
@@ -28,9 +30,26 @@ func main() {
 	}
 	defer pool.Close()
 
+	store, err := storage.New(context.Background(), storage.Config{
+		Endpoint:  cfg.MinioEndpoint,
+		AccessKey: cfg.MinioUser,
+		SecretKey: cfg.MinioPassword,
+		Bucket:    cfg.MinioBucket,
+		UseSSL:    cfg.MinioUseSSL,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	userRepo := repository.NewUserRepository(pool)
 	formRepo := repository.NewFormRepository(pool)
 	responseRepo := repository.NewResponseRepository(pool)
+	uploadRepo := repository.NewUploadRepository(pool)
+
+	if cfg.UploadCleanupInterval > 0 {
+		cleaner := &cleanup.Uploads{Repo: uploadRepo, Store: store, TTL: cfg.UploadOrphanTTL}
+		cleaner.Start(context.Background(), cfg.UploadCleanupInterval)
+	}
 
 	r.GET("/health", handlers.Health(pool))
 
@@ -40,7 +59,11 @@ func main() {
 	r.POST("/auth/login", handlers.Login(userRepo, tokens))
 	r.GET("/auth/me", requireAuth, handlers.Me(userRepo))
 
-	r.POST("/users", handlers.CreateUser(userRepo))
+	if cfg.AllowSignup {
+		r.POST("/users", handlers.CreateUser(userRepo))
+	} else {
+		r.POST("/users", handlers.SignupDisabled)
+	}
 
 	users := r.Group("/users", requireAuth)
 	users.GET("", handlers.ListUsers(userRepo))
@@ -57,10 +80,15 @@ func main() {
 
 	forms.POST("/:id/publish", handlers.PublishForm(formRepo))
 	forms.POST("/:id/close", handlers.CloseForm(formRepo))
+	forms.GET("/:id/versions", handlers.ListFormVersions(formRepo))
 
 	forms.GET("/:id/responses", handlers.ListResponses(formRepo, responseRepo))
 	forms.GET("/:id/responses/:responseId", handlers.GetResponse(formRepo, responseRepo))
 	forms.DELETE("/:id/responses/:responseId", handlers.DeleteResponse(formRepo, responseRepo))
+
+	r.POST("/uploads", requireAuth, handlers.CreateUpload(store, uploadRepo))
+	r.GET("/files/:id", handlers.ServeFile(store, uploadRepo))
+	r.HEAD("/files/:id", handlers.ServeFile(store, uploadRepo))
 
 	r.GET("/public/forms/:id", handlers.GetPublicForm(formRepo))
 	r.POST("/public/forms/:id/responses", handlers.SubmitResponse(formRepo, responseRepo))

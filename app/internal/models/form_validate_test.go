@@ -65,3 +65,13 @@ func TestValidateFieldsErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateFormRequiresTitle(t *testing.T) {
+	errs := ValidateForm("  ", nil)
+	if len(errs) != 1 || errs[0] != "title: is required" {
+		t.Fatalf("got %v", errs)
+	}
+	if errs := ValidateForm("Ok", nil); len(errs) != 0 {
+		t.Fatalf("got %v", errs)
+	}
+}
