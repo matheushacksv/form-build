@@ -71,7 +71,7 @@ export function evaluateCondition(c: Condition | undefined, answers: Answers): b
 /**
  * Walks fields in order like ValidateAnswers: a field is visible when its condition
  * holds against the answers of earlier visible fields. Hidden fields count as empty.
- * Page markers are included when the page is visible; questions on a hidden page are hidden.
+ * Hidden-type fields are always visible. Page markers are included when the page is visible; questions on a hidden page are hidden.
  */
 export function visibleFieldIds(fields: Field[], answers: Answers): Set<string> {
 	const visible = new Set<string>();
@@ -81,6 +81,12 @@ export function visibleFieldIds(fields: Field[], answers: Answers): Set<string> 
 		if (f.type === 'page') {
 			pageVisible = evaluateCondition(f.condition, cleaned);
 			if (pageVisible) visible.add(f.id);
+			continue;
+		}
+		if (f.type === 'hidden') {
+			// Hidden fields (filled from the URL) are always part of the submission.
+			visible.add(f.id);
+			if (!isEmptyAnswer(answers[f.id])) cleaned[f.id] = answers[f.id];
 			continue;
 		}
 		if (!pageVisible || !evaluateCondition(f.condition, cleaned)) continue;
@@ -106,7 +112,7 @@ export function buildPages(fields: Field[]): FormPage[] {
 		if (f.type === 'page') {
 			if (current.marker || current.questions.length) pages.push(current);
 			current = { key: f.id, marker: f, questions: [] };
-		} else {
+		} else if (f.type !== 'hidden') {
 			current.questions.push(f);
 		}
 	}

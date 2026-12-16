@@ -26,6 +26,12 @@ func TestValidateEnding(t *testing.T) {
 		{"redirect missing", Ending{Type: EndingRedirect}, "ending.redirect_url: is required"},
 		{"redirect data url", Ending{Type: EndingRedirect, RedirectURL: "data:text/html,x"}, "ending.redirect_url: must be"},
 		{"redirect on message", Ending{RedirectURL: "https://x.com"}, "only allowed when type is redirect"},
+		{"redirect placeholder query", Ending{Type: EndingRedirect, RedirectURL: "https://x.com/ok?e={email}&n={nome}#{x}"}, ""},
+		{"redirect placeholder host", Ending{Type: EndingRedirect, RedirectURL: "https://{host}.com/a"}, "ending.redirect_url: placeholders are only allowed"},
+		{"redirect placeholder scheme", Ending{Type: EndingRedirect, RedirectURL: "{u}://x.com"}, "ending.redirect_url: placeholders are only allowed"},
+		{"redirect placeholder path", Ending{Type: EndingRedirect, RedirectURL: "https://x.com/{p}?a=1"}, "ending.redirect_url: placeholders are only allowed"},
+		{"button placeholder", Ending{ButtonLabel: "Ir", ButtonURL: "https://x.com?e={email}"}, ""},
+		{"button placeholder host", Ending{ButtonLabel: "Ir", ButtonURL: "https://x.com@{h}/"}, "ending.button_url: placeholders are only allowed"},
 		{"unknown type", Ending{Type: "popup"}, `ending.type: unknown type "popup"`},
 		{"long title", Ending{Title: strings.Repeat("a", 201)}, "ending.title"},
 	}

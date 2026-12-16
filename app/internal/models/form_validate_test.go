@@ -75,3 +75,29 @@ func TestValidateFormRequiresTitle(t *testing.T) {
 		t.Fatalf("got %v", errs)
 	}
 }
+
+func TestHiddenFieldValidation(t *testing.T) {
+	ok := ValidateFields([]Field{
+		{ID: "utm", Type: FieldHidden, Label: "UTM"},
+		{ID: "t", Type: FieldShortText, Label: "T", Condition: &Condition{Logic: LogicAll,
+			Rules: []Rule{{Field: "utm", Operator: OpContains, Value: "insta"}}}},
+	})
+	if len(ok) != 0 {
+		t.Fatalf("unexpected %v", ok)
+	}
+	req := true
+	bad := strings.Join(ValidateFields([]Field{
+		{ID: "a", Type: FieldHidden},
+		{ID: "b", Type: FieldHidden, Label: "B", Required: req, Placeholder: "x"},
+		{ID: "c", Type: FieldHidden, Label: "C", Options: []Option{{Value: "1", Label: "1"}}},
+		{ID: "d", Type: FieldHidden, Label: "D", Condition: &Condition{Logic: LogicAll,
+			Rules: []Rule{{Field: "a", Operator: OpIsEmpty}}}},
+		{ID: "e", Type: FieldShortText, Label: "E", Condition: &Condition{Logic: LogicAll,
+			Rules: []Rule{{Field: "a", Operator: OpGreaterThan, Value: "1"}}}},
+	}), "\n")
+	for _, want := range []string{"fields[0].label: is required", "fields[1]: a hidden field only accepts", "fields[2].options", "fields[3]: a hidden field only accepts", "fields[4].condition.rules[0].operator"} {
+		if !strings.Contains(bad, want) {
+			t.Fatalf("want %q in %q", want, bad)
+		}
+	}
+}

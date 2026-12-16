@@ -46,7 +46,7 @@ export function clientErrors(fields: Field[], answers: Answers): Record<string, 
 	const visible = visibleFieldIds(fields, answers);
 	const errors: Record<string, string> = {};
 	for (const f of fields) {
-		if (!visible.has(f.id)) continue;
+		if (!visible.has(f.id) || f.type === 'hidden') continue;
 		const value = answers[f.id];
 		if (isEmptyAnswer(value)) {
 			if (f.required)

@@ -30,6 +30,7 @@ var operatorsByType = map[FieldType][]Operator{
 	FieldSingleChoice:   {OpEquals, OpNotEquals, OpIsEmpty, OpIsNotEmpty},
 	FieldMultipleChoice: {OpContains, OpNotContains, OpIsEmpty, OpIsNotEmpty},
 	FieldCheckbox:       {OpEquals, OpNotEquals},
+	FieldHidden:         {OpEquals, OpNotEquals, OpContains, OpNotContains, OpIsEmpty, OpIsNotEmpty},
 }
 
 // ValidateForm checks everything a form needs before it can be published.
@@ -90,6 +91,9 @@ func ValidateFields(fields []Field) []string {
 			}
 			validateOptions(f, p, add)
 			validateLimits(f, p, add)
+			if f.Type == FieldHidden {
+				validateHidden(f, p, add)
+			}
 			if f.DefaultCountry != "" {
 				if f.Type != FieldPhone {
 					add(p+".default_country", "only allowed for phone")
@@ -120,6 +124,14 @@ func validatePage(fields []Field, i int, p string, add func(string, string, ...a
 	}
 	if i+1 == len(fields) || fields[i+1].Type == FieldPage {
 		add(p, "page has no questions")
+	}
+}
+
+// validateHidden checks a hidden field: only id and label (the label names the
+// response column) and optionally nothing else.
+func validateHidden(f *Field, p string, add func(string, string, ...any)) {
+	if f.Required || f.Placeholder != "" || f.DefaultCountry != "" || f.Condition != nil {
+		add(p, "a hidden field only accepts id and label")
 	}
 }
 
@@ -231,7 +243,7 @@ func validateCondition(c *Condition, earlier map[string]*Field, p string, add fu
 // checkRuleValue verifies that a rule value matches the referenced field's type.
 func checkRuleValue(target *Field, v any) string {
 	switch target.Type {
-	case FieldShortText, FieldLongText, FieldEmail, FieldPhone:
+	case FieldShortText, FieldLongText, FieldEmail, FieldPhone, FieldHidden:
 		if s, ok := v.(string); !ok || s == "" {
 			return "must be a non-empty string"
 		}
