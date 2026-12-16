@@ -1,0 +1,12 @@
+package models
+
+import "time"
+
+// Response is one submission to a published form. Answers holds only the
+// cleaned answers of fields that were visible at submission time.
+type Response struct {
+	ID          string         `json:"id"`
+	FormID      string         `json:"form_id"`
+	Answers     map[string]any `json:"answers"`
+	SubmittedAt time.Time      `json:"submitted_at"`
+}

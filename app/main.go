@@ -30,6 +30,7 @@ func main() {
 
 	userRepo := repository.NewUserRepository(pool)
 	formRepo := repository.NewFormRepository(pool)
+	responseRepo := repository.NewResponseRepository(pool)
 
 	r.GET("/health", handlers.Health(pool))
 
@@ -57,7 +58,12 @@ func main() {
 	forms.POST("/:id/publish", handlers.PublishForm(formRepo))
 	forms.POST("/:id/close", handlers.CloseForm(formRepo))
 
+	forms.GET("/:id/responses", handlers.ListResponses(formRepo, responseRepo))
+	forms.GET("/:id/responses/:responseId", handlers.GetResponse(formRepo, responseRepo))
+	forms.DELETE("/:id/responses/:responseId", handlers.DeleteResponse(formRepo, responseRepo))
+
 	r.GET("/public/forms/:id", handlers.GetPublicForm(formRepo))
+	r.POST("/public/forms/:id/responses", handlers.SubmitResponse(formRepo, responseRepo))
 
 	r.Run(":" + cfg.Port)
 }
