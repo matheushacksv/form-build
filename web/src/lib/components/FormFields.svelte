@@ -20,7 +20,7 @@
 	} = $props();
 
 	const inputClass =
-		'mt-1 w-full rounded-lg border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 disabled:bg-gray-50';
+		'mt-1 w-full rounded-(--fb-radius) border-gray-300 focus:border-(--fb-primary) focus:ring-(--fb-primary) disabled:bg-gray-50';
 
 	function toggleMulti(id: string, value: string, checked: boolean) {
 		const current = (answers[id] as string[] | undefined) ?? [];
@@ -42,7 +42,7 @@
 							{disabled}
 							checked={answers[f.id] === true}
 							onchange={(e) => (answers[f.id] = e.currentTarget.checked)}
-							class="rounded border-gray-300 text-indigo-600"
+							class="rounded border-gray-300 text-(--fb-primary)"
 						/>
 						{f.label}{#if f.required}<span class="text-red-600"> *</span>{/if}
 					</label>
@@ -122,7 +122,7 @@
 									{disabled}
 									checked={answers[f.id] === o.value}
 									onchange={() => (answers[f.id] = o.value)}
-									class="border-gray-300 text-indigo-600"
+									class="border-gray-300 text-(--fb-primary)"
 								/>
 								{o.label}
 							</label>
@@ -137,7 +137,7 @@
 									{disabled}
 									checked={((answers[f.id] as string[] | undefined) ?? []).includes(o.value)}
 									onchange={(e) => toggleMulti(f.id, o.value, e.currentTarget.checked)}
-									class="rounded border-gray-300 text-indigo-600"
+									class="rounded border-gray-300 text-(--fb-primary)"
 								/>
 								{o.label}
 							</label>

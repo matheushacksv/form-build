@@ -1,8 +1,16 @@
 <script lang="ts">
 	import type { Theme } from '#lib/design.ts';
+	import {
+		FONTS,
+		RADII,
+		colorHint,
+		isHexColor,
+		loadFont,
+		translateDesignProblem
+	} from '#lib/theme.ts';
+	import ImageInput from './ImageInput.svelte';
 
 	// Card to edit colors, font, corner radius, logo and cover image.
-	// TODO(worker A): implement.
 	let {
 		theme = $bindable(),
 		problems = []
@@ -11,10 +19,118 @@
 		/** Raw API problems starting with "theme.". */
 		problems?: string[];
 	} = $props();
-	void theme;
+
+	// Preload every font so the select can show each option in its own font.
+	$effect(() => {
+		for (const f of FONTS) void loadFont(f.id);
+	});
+
+	let isDefault = $derived(
+		!theme.primary_color &&
+			!theme.background_color &&
+			!theme.font &&
+			!theme.radius &&
+			!theme.logo_url &&
+			!theme.cover_url
+	);
+
+	function reset() {
+		theme = {};
+	}
+
+	const inputClass =
+		'rounded-lg border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500';
 </script>
 
-<div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-	<p class="text-sm font-medium text-gray-700">Tema</p>
-	{#each problems as p (p)}<p class="mt-1 text-sm text-red-600">{p}</p>{/each}
+{#snippet colorField(label: string, key: 'primary_color' | 'background_color', fallback: string)}
+	<div class="text-sm text-gray-700">
+		<label for="theme-{key}-text" class="block">{label}</label>
+		<div class="mt-1 flex items-center gap-2">
+			<input
+				type="color"
+				value={isHexColor(theme[key]) ? theme[key] : fallback}
+				oninput={(e) => (theme[key] = e.currentTarget.value)}
+				aria-label="Escolher: {label}"
+				class="h-9 w-12 cursor-pointer rounded border border-gray-300 bg-white p-0.5"
+			/>
+			<input
+				id="theme-{key}-text"
+				type="text"
+				bind:value={theme[key]}
+				placeholder={fallback}
+				maxlength="7"
+				spellcheck="false"
+				class="w-28 font-mono {inputClass}"
+			/>
+			{#if theme[key]}
+				<button
+					type="button"
+					onclick={() => (theme[key] = '')}
+					class="text-xs text-gray-500 hover:text-gray-700"
+				>
+					Padrão
+				</button>
+			{/if}
+		</div>
+		{#if colorHint(theme[key])}
+			<span class="mt-1 block text-xs text-amber-700">{colorHint(theme[key])}</span>
+		{/if}
+	</div>
+{/snippet}
+
+<div class="space-y-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+	<div class="flex items-center justify-between">
+		<p class="text-sm font-medium text-gray-700">Tema</p>
+		<button
+			type="button"
+			onclick={reset}
+			disabled={isDefault}
+			class="text-sm text-indigo-600 hover:text-indigo-800 disabled:text-gray-400"
+		>
+			Restaurar padrão
+		</button>
+	</div>
+
+	<div class="grid gap-4 sm:grid-cols-2">
+		{@render colorField('Cor principal', 'primary_color', '#4f46e5')}
+		{@render colorField('Cor de fundo', 'background_color', '#f9fafb')}
+	</div>
+
+	<label class="block text-sm text-gray-700">
+		Fonte
+		<select bind:value={theme.font} class="mt-1 w-full {inputClass}">
+			<option value={undefined}>Padrão do sistema</option>
+			{#each FONTS as f (f.id)}
+				<option value={f.id} style="font-family: {f.family}">{f.label}</option>
+			{/each}
+		</select>
+	</label>
+
+	<fieldset>
+		<legend class="text-sm text-gray-700">Arredondamento</legend>
+		<div class="mt-1 flex flex-wrap gap-2">
+			{#each RADII as r (r.id)}
+				<label
+					class="cursor-pointer border px-3 py-1.5 text-sm {(theme.radius ?? '') === r.id
+						? 'border-indigo-500 bg-indigo-50 text-indigo-700'
+						: 'border-gray-300 text-gray-700 hover:border-indigo-300'}"
+					style:border-radius={r.radius}
+				>
+					<input
+						type="radio"
+						name="theme-radius"
+						value={r.id}
+						bind:group={theme.radius}
+						class="sr-only"
+					/>
+					{r.label}
+				</label>
+			{/each}
+		</div>
+	</fieldset>
+
+	<ImageInput bind:value={theme.logo_url} label="Logo" />
+	<ImageInput bind:value={theme.cover_url} label="Imagem de capa" />
+
+	{#each problems as p (p)}<p class="text-sm text-red-600">{translateDesignProblem(p)}</p>{/each}
 </div>
