@@ -1,12 +1,12 @@
 package models
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
 
 func TestEvaluateConditionOperators(t *testing.T) {
-	options := []Option{{Value: "yes"}, {Value: "no"}}
 	cases := []struct {
 		name          string
 		typ           FieldType
@@ -43,7 +43,6 @@ func TestEvaluateConditionOperators(t *testing.T) {
 		{"checkbox equals", FieldCheckbox, OpEquals, true, true, true},
 		{"checkbox not equals", FieldCheckbox, OpNotEquals, false, true, true},
 	}
-	_ = options
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := EvaluateCondition(&Condition{Logic: LogicAll, Rules: []Rule{{Field: "a", Operator: tc.op, Value: tc.value}}}, map[string]any{"a": tc.answer})
@@ -51,6 +50,27 @@ func TestEvaluateConditionOperators(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestEvaluateConditionMissingCheckboxIsFalse(t *testing.T) {
+	for _, tc := range []struct {
+		operator Operator
+		value    bool
+		want     bool
+	}{{OpEquals, false, true}, {OpNotEquals, true, true}} {
+		condition := &Condition{Logic: LogicAll, Rules: []Rule{{Field: "agree", Operator: tc.operator, Value: tc.value}}}
+		if got := EvaluateCondition(condition, nil); got != tc.want {
+			t.Errorf("%s missing checkbox = %v, want %v", tc.operator, got, tc.want)
+		}
+	}
+	fields := []Field{
+		{ID: "agree", Type: FieldCheckbox},
+		{ID: "why", Type: FieldShortText, Required: true, Condition: &Condition{Logic: LogicAll, Rules: []Rule{{Field: "agree", Operator: OpEquals, Value: false}}}},
+	}
+	_, errs := ValidateAnswers(fields, map[string]any{"agree": false})
+	if !reflect.DeepEqual(errs, []string{"answers.why: is required"}) {
+		t.Fatalf("got %v", errs)
 	}
 }
 
@@ -112,6 +132,10 @@ func TestValidateAnswersTypesAndLimits(t *testing.T) {
 		{"length min", Field{ID: "f", Type: FieldShortText, MinLength: &minLen}, "a", "at least 2"},
 		{"length max", Field{ID: "f", Type: FieldShortText, MaxLength: &maxLen}, "abcd", "at most 3"},
 	}
+	_, errs := ValidateAnswers([]Field{{ID: "n", Type: FieldNumber, Max: &max}}, map[string]any{"n": float64(6)})
+	if !reflect.DeepEqual(errs, []string{"answers.n: must be <= 5"}) {
+		t.Fatalf("number range errors = %v", errs)
+	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, errs := ValidateAnswers([]Field{tc.field}, map[string]any{"f": tc.answer})
@@ -134,11 +158,19 @@ func TestValidateAnswersTypesAndLimits(t *testing.T) {
 func TestValidateAnswersRequiredAndEmail(t *testing.T) {
 	fields := []Field{{ID: "required", Type: FieldShortText, Required: true}, {ID: "check", Type: FieldCheckbox, Required: true}, {ID: "email", Type: FieldEmail}}
 	clean, errs := ValidateAnswers(fields, map[string]any{"required": "", "check": false, "email": "a@example.com"})
-	if len(errs) != 2 || len(clean) != 1 || clean["email"] != "a@example.com" {
+	if !reflect.DeepEqual(errs, []string{"answers.required: is required", "answers.check: is required"}) || len(clean) != 1 || clean["email"] != "a@example.com" {
 		t.Fatalf("clean=%v errs=%v", clean, errs)
 	}
 	_, errs = ValidateAnswers([]Field{{ID: "email", Type: FieldEmail}}, map[string]any{"email": "Name <a@example.com>"})
 	if len(errs) == 0 {
 		t.Fatal("display name email should be rejected")
+	}
+}
+
+func TestValidateAnswersUnknownErrorsSorted(t *testing.T) {
+	_, errs := ValidateAnswers(nil, map[string]any{"z": true, "a": false, "m": nil})
+	want := []string{"answers.a: unknown field", "answers.m: unknown field", "answers.z: unknown field"}
+	if !reflect.DeepEqual(errs, want) {
+		t.Fatalf("got %v, want %v", errs, want)
 	}
 }

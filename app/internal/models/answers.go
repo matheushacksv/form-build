@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/mail"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 )
@@ -34,6 +35,12 @@ func EvaluateCondition(c *Condition, answers map[string]any) bool {
 
 func evaluateRule(r Rule, answers map[string]any) bool {
 	a, exists := answers[r.Field]
+	if !exists || a == nil {
+		if _, isBool := r.Value.(bool); isBool {
+			a = false
+			exists = true
+		}
+	}
 	empty := !exists || answerEmpty(a)
 	switch r.Operator {
 	case OpIsEmpty:
@@ -158,6 +165,7 @@ func ValidateAnswers(fields []Field, answers map[string]any) (map[string]any, []
 			errs = append(errs, fmt.Sprintf("answers.%s: unknown field", key))
 		}
 	}
+	sort.Strings(errs)
 
 	add := func(id, message string) {
 		errs = append(errs, fmt.Sprintf("answers.%s: %s", id, message))
@@ -175,6 +183,7 @@ func ValidateAnswers(fields []Field, answers map[string]any) (map[string]any, []
 		}
 
 		valid := true
+		validationMessage := ""
 		switch f.Type {
 		case FieldShortText, FieldLongText:
 			_, valid = value.(string)
@@ -191,11 +200,11 @@ func ValidateAnswers(fields []Field, answers map[string]any) (map[string]any, []
 			n, valid = value.(float64)
 			if valid && f.Min != nil && n < *f.Min {
 				valid = false
-				add(f.ID, fmt.Sprintf("must be >= %v", *f.Min))
+				validationMessage = fmt.Sprintf("must be >= %v", *f.Min)
 			}
 			if valid && f.Max != nil && n > *f.Max {
 				valid = false
-				add(f.ID, fmt.Sprintf("must be <= %v", *f.Max))
+				validationMessage = fmt.Sprintf("must be <= %v", *f.Max)
 			}
 		case FieldDate:
 			var s string
@@ -236,7 +245,11 @@ func ValidateAnswers(fields []Field, answers map[string]any) (map[string]any, []
 		}
 
 		if !valid {
-			add(f.ID, "has invalid value")
+			if validationMessage != "" {
+				add(f.ID, validationMessage)
+			} else {
+				add(f.ID, "has invalid value")
+			}
 			continue
 		}
 		if isText(f.Type) {
