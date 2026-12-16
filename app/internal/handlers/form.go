@@ -109,6 +109,69 @@ func UpdateForm(repo *repository.FormRepository) gin.HandlerFunc {
 	}
 }
 
+func PublishForm(repo *repository.FormRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ctx, ownerID := c.Request.Context(), middleware.UserID(c)
+		form, err := repo.Get(ctx, c.Param("id"), ownerID)
+		if err != nil {
+			respondFormError(c, "publish form", err)
+			return
+		}
+		if form.Status == models.FormPublished {
+			c.JSON(http.StatusConflict, gin.H{"error": "form is already published"})
+			return
+		}
+		if len(form.Fields) == 0 {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "form has no fields"})
+			return
+		}
+		form, err = repo.SetStatus(ctx, form.ID, ownerID, models.FormPublished)
+		if err != nil {
+			respondFormError(c, "publish form", err)
+			return
+		}
+		c.JSON(http.StatusOK, form)
+	}
+}
+
+func CloseForm(repo *repository.FormRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ctx, ownerID := c.Request.Context(), middleware.UserID(c)
+		form, err := repo.Get(ctx, c.Param("id"), ownerID)
+		if err != nil {
+			respondFormError(c, "close form", err)
+			return
+		}
+		if form.Status != models.FormPublished {
+			c.JSON(http.StatusConflict, gin.H{"error": "only published forms can be closed"})
+			return
+		}
+		form, err = repo.SetStatus(ctx, form.ID, ownerID, models.FormClosed)
+		if err != nil {
+			respondFormError(c, "close form", err)
+			return
+		}
+		c.JSON(http.StatusOK, form)
+	}
+}
+
+// GetPublicForm serves a published form without authentication.
+func GetPublicForm(repo *repository.FormRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		form, err := repo.GetPublished(c.Request.Context(), c.Param("id"))
+		if err != nil {
+			respondFormError(c, "get public form", err)
+			return
+		}
+		c.JSON(http.StatusOK, models.PublicForm{
+			ID:          form.ID,
+			Title:       form.Title,
+			Description: form.Description,
+			Fields:      form.Fields,
+		})
+	}
+}
+
 func DeleteForm(repo *repository.FormRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if err := repo.Delete(c.Request.Context(), c.Param("id"), middleware.UserID(c)); err != nil {
@@ -124,6 +187,10 @@ func DeleteForm(repo *repository.FormRepository) gin.HandlerFunc {
 func respondFormError(c *gin.Context, op string, err error) {
 	if errors.Is(err, repository.ErrNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "form not found"})
+		return
+	}
+	if errors.Is(err, repository.ErrFormNotEditable) {
+		c.JSON(http.StatusConflict, gin.H{"error": "only draft forms can be edited"})
 		return
 	}
 	log.Printf("%s: %v", op, err)

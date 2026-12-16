@@ -54,5 +54,10 @@ func main() {
 	forms.PUT("/:id", handlers.UpdateForm(formRepo))
 	forms.DELETE("/:id", handlers.DeleteForm(formRepo))
 
+	forms.POST("/:id/publish", handlers.PublishForm(formRepo))
+	forms.POST("/:id/close", handlers.CloseForm(formRepo))
+
+	r.GET("/public/forms/:id", handlers.GetPublicForm(formRepo))
+
 	r.Run(":" + cfg.Port)
 }

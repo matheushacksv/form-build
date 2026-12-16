@@ -10,6 +10,9 @@ import (
 var (
 	ErrNotFound   = errors.New("not found")
 	ErrEmailTaken = errors.New("email already registered")
+
+	// ErrFormNotEditable: the form exists for the owner but is not a draft.
+	ErrFormNotEditable = errors.New("form is not a draft")
 )
 
 // mapError converts driver errors into repository sentinel errors.

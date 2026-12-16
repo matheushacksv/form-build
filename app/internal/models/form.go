@@ -3,13 +3,29 @@ package models
 import "time"
 
 type Form struct {
-	ID          string    `json:"id"`
-	OwnerID     string    `json:"owner_id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Fields      []Field   `json:"fields"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string     `json:"id"`
+	OwnerID     string     `json:"owner_id"`
+	Title       string     `json:"title"`
+	Description string     `json:"description"`
+	Fields      []Field    `json:"fields"`
+	Status      string     `json:"status"`
+	PublishedAt *time.Time `json:"published_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+const (
+	FormDraft     = "draft"
+	FormPublished = "published"
+	FormClosed    = "closed"
+)
+
+// PublicForm is the view of a published form served without authentication.
+type PublicForm struct {
+	ID          string  `json:"id"`
+	Title       string  `json:"title"`
+	Description string  `json:"description"`
+	Fields      []Field `json:"fields"`
 }
 
 // FormSummary is the list view of a form, without its fields.
@@ -18,6 +34,7 @@ type FormSummary struct {
 	Title       string    `json:"title"`
 	Description string    `json:"description"`
 	FieldCount  int       `json:"field_count"`
+	Status      string    `json:"status"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
