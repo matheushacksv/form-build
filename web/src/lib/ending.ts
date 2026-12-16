@@ -1,0 +1,119 @@
+// Confirmation screen shown after submitting (models.Ending in app/internal/models/ending.go).
+
+export type EndingType = 'message' | 'redirect';
+
+export interface Ending {
+	/** Missing means 'message' (the platform screen). */
+	type?: EndingType;
+	title?: string;
+	/** Plain text; line breaks are kept. */
+	message?: string;
+	image_url?: string;
+	/** YouTube or Vimeo link, or a direct .mp4/.webm/.ogg file. */
+	video_url?: string;
+	button_label?: string;
+	button_url?: string;
+	hide_submit_another?: boolean;
+	redirect_url?: string;
+}
+
+/** Builds the API payload: trims text and drops what the chosen type does not use. */
+export function cleanEnding(e: Ending): Ending {
+	if (e.type === 'redirect') {
+		const url = e.redirect_url?.trim();
+		return { type: 'redirect', ...(url ? { redirect_url: url } : {}) };
+	}
+	const out: Ending = {};
+	for (const key of [
+		'title',
+		'message',
+		'image_url',
+		'video_url',
+		'button_label',
+		'button_url'
+	] as const) {
+		const v = e[key]?.trim();
+		if (v) out[key] = v;
+	}
+	if (e.hide_submit_another) out.hide_submit_another = true;
+	return out;
+}
+
+/** True if the link is a full http(s) URL (same rule as the API). */
+export function isHttpUrl(raw: string | undefined): raw is string {
+	if (!raw) return false;
+	try {
+		const u = new URL(raw);
+		return (u.protocol === 'http:' || u.protocol === 'https:') && u.host !== '';
+	} catch {
+		return false;
+	}
+}
+
+/** Files uploaded to the API ("/files/<id>"), same pattern as UploadPathPattern in Go. */
+const UPLOAD_PATH = /^\/files\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export const isUploadPath = (raw: string | undefined): raw is string =>
+	!!raw && UPLOAD_PATH.test(raw);
+
+/** Browser URL for an image: uploaded files go through the /api proxy, links stay as they are. */
+export function assetUrl(raw: string | undefined): string | undefined {
+	if (isUploadPath(raw)) return `/api${raw}`;
+	return isHttpUrl(raw) ? raw : undefined;
+}
+
+export type VideoEmbed = { kind: 'iframe'; src: string } | { kind: 'file'; src: string };
+
+/** Turns a YouTube/Vimeo page link into an embeddable player URL, or accepts a video file. */
+export function videoEmbed(raw: string | undefined): VideoEmbed | null {
+	if (!isHttpUrl(raw)) return null;
+	const u = new URL(raw);
+	const host = u.hostname.toLowerCase().replace(/^(www|m)\./, '');
+	const parts = u.pathname.split('/').filter(Boolean);
+	let youTubeId: string | undefined;
+	if (host === 'youtu.be') youTubeId = parts[0];
+	else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+		youTubeId =
+			parts[0] === 'watch'
+				? (u.searchParams.get('v') ?? undefined)
+				: ['embed', 'shorts', 'live'].includes(parts[0])
+					? parts[1]
+					: undefined;
+	}
+	if (youTubeId && /^[\w-]+$/.test(youTubeId))
+		return { kind: 'iframe', src: `https://www.youtube-nocookie.com/embed/${youTubeId}` };
+
+	if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+		const id = parts.find((p) => /^\d+$/.test(p));
+		if (id) return { kind: 'iframe', src: `https://player.vimeo.com/video/${id}` };
+	}
+	if (/\.(mp4|webm|ogg)$/i.test(u.pathname)) return { kind: 'file', src: u.href };
+	return null;
+}
+
+// Messages produced by ValidateEnding, keyed by "ending.<field>".
+const ENDING_ERROR_TEXT: Record<string, string> = {
+	title: 'O título da tela final é longo demais.',
+	message: 'A mensagem da tela final é longa demais.',
+	image_url:
+		'Imagem inválida: envie um arquivo ou use um endereço completo, começando com https://.',
+	video_url:
+		'Link do vídeo inválido: use um link do YouTube, do Vimeo ou de um arquivo .mp4/.webm.',
+	button: 'Preencha o texto e o link do botão (ou deixe os dois vazios).',
+	button_url: 'Link do botão inválido: use um endereço completo, começando com https://.',
+	button_label: 'O texto do botão é longo demais.',
+	redirect_url: 'Informe um endereço completo para o redirecionamento, começando com https://.',
+	type: 'Tipo de tela final inválido.'
+};
+
+/** Splits API problems into ending ones (translated) and the rest. */
+export function splitEndingProblems(details: string[]): { ending: string[]; other: string[] } {
+	const ending: string[] = [];
+	const other: string[] = [];
+	for (const d of details) {
+		const m = /^ending\.([a-z_]+): (.*)$/.exec(d);
+		if (m) ending.push(ENDING_ERROR_TEXT[m[1]] ?? `${m[1]}: ${m[2]}`);
+		else other.push(d);
+	}
+	return { ending, other };
+}

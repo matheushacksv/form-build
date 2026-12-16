@@ -1,0 +1,287 @@
+<script lang="ts">
+	import {
+		FIELD_TYPES,
+		typeLabel,
+		isChoice,
+		isText,
+		newOption,
+		type EditorField,
+		type Field,
+		type FieldType
+	} from '#lib/forms.ts';
+	import { COUNTRIES, DEFAULT_COUNTRY, flag } from '#lib/phone.ts';
+	import ConditionEditor from './ConditionEditor.svelte';
+
+	let {
+		field = $bindable(),
+		index,
+		number = index + 1,
+		total,
+		candidates,
+		errors = [],
+		expanded,
+		conditionText = '',
+		ontoggle,
+		onlabelinput,
+		onidchange,
+		onmove,
+		onduplicate,
+		onremove
+	}: {
+		field: EditorField;
+		index: number;
+		/** Question number shown to the user (page markers are not counted). */
+		number?: number;
+		total: number;
+		candidates: Field[];
+		errors?: string[];
+		/** Only one card is open at a time; collapsed cards show a summary. */
+		expanded: boolean;
+		/** Human summary of the condition, shown on the collapsed card. */
+		conditionText?: string;
+		ontoggle: () => void;
+		onlabelinput: () => void;
+		onidchange: (id: string) => void;
+		onmove: (delta: -1 | 1) => void;
+		onduplicate: () => void;
+		onremove: () => void;
+	} = $props();
+
+	const inputClass =
+		'w-full rounded-lg border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500';
+	const smallButton =
+		'rounded px-2 py-1 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent';
+
+	function changeType(type: FieldType) {
+		field.type = type;
+		if (isChoice(type) && !field.options?.length) field.options = [newOption(1), newOption(2)];
+	}
+</script>
+
+<article
+	id="field-{field._key}"
+	class="scroll-mt-24 rounded-xl border bg-white shadow-sm {errors.length
+		? 'border-red-300'
+		: expanded
+			? 'border-indigo-300 ring-1 ring-indigo-200'
+			: 'border-gray-200'}"
+>
+	<div class="flex items-start gap-2 p-3">
+		<button
+			type="button"
+			onclick={ontoggle}
+			aria-expanded={expanded}
+			class="min-w-0 flex-1 rounded-lg px-1 text-left"
+		>
+			<p class="truncate font-medium text-gray-900">
+				<span class="text-gray-400">{number}.</span>
+				{field.label || 'Pergunta sem texto'}
+			</p>
+			<div class="mt-1 flex flex-wrap gap-1.5 text-xs">
+				<span class="rounded bg-gray-100 px-1.5 py-0.5 text-gray-600">{typeLabel(field.type)}</span>
+				{#if field.required}
+					<span class="rounded bg-gray-100 px-1.5 py-0.5 text-gray-600">Obrigatória</span>
+				{/if}
+				{#if conditionText}
+					<span class="max-w-full truncate rounded bg-indigo-50 px-1.5 py-0.5 text-indigo-700">
+						Aparece se {conditionText}
+					</span>
+				{/if}
+				{#if errors.length}
+					<span class="rounded bg-red-50 px-1.5 py-0.5 text-red-700">
+						{errors.length}
+						{errors.length === 1 ? 'problema' : 'problemas'}
+					</span>
+				{/if}
+			</div>
+		</button>
+		<div class="flex shrink-0 items-center">
+			<button
+				type="button"
+				class={smallButton}
+				disabled={index === 0}
+				onclick={() => onmove(-1)}
+				aria-label="Mover para cima"
+			>
+				↑
+			</button>
+			<button
+				type="button"
+				class={smallButton}
+				disabled={index === total - 1}
+				onclick={() => onmove(1)}
+				aria-label="Mover para baixo"
+			>
+				↓
+			</button>
+			<button
+				type="button"
+				class={smallButton}
+				onclick={ontoggle}
+				aria-label={expanded ? 'Recolher pergunta' : 'Editar pergunta'}
+			>
+				{expanded ? '▲' : '▼'}
+			</button>
+		</div>
+	</div>
+
+	{#if expanded}
+		<div class="border-t border-gray-100 p-4">
+			<div class="grid gap-3 sm:grid-cols-[1fr_12rem]">
+				<input
+					type="text"
+					bind:value={field.label}
+					oninput={onlabelinput}
+					placeholder="Escreva a pergunta"
+					class="{inputClass} font-medium"
+					aria-label="Texto da pergunta {number}"
+				/>
+				<select
+					value={field.type}
+					onchange={(e) => changeType(e.currentTarget.value as FieldType)}
+					class={inputClass}
+					aria-label="Tipo da pergunta {number}"
+				>
+					{#each FIELD_TYPES as t (t.type)}
+						<option value={t.type}>{t.label}</option>
+					{/each}
+				</select>
+			</div>
+
+			{#if isChoice(field.type)}
+				<div class="mt-3 space-y-2">
+					{#each field.options ?? [] as option, oi (option.value)}
+						<div class="flex items-center gap-2">
+							<span class="text-gray-400">{field.type === 'single_choice' ? '○' : '☐'}</span>
+							<input
+								type="text"
+								bind:value={option.label}
+								class={inputClass}
+								aria-label="Opção {oi + 1}"
+							/>
+							<button
+								type="button"
+								class={smallButton}
+								disabled={(field.options?.length ?? 0) <= 1}
+								onclick={() => field.options?.splice(oi, 1)}
+								aria-label="Remover opção {oi + 1}"
+							>
+								✕
+							</button>
+						</div>
+					{/each}
+					<button
+						type="button"
+						class="text-sm font-medium text-indigo-600 hover:text-indigo-800"
+						onclick={() => field.options?.push(newOption((field.options?.length ?? 0) + 1))}
+					>
+						+ Adicionar opção
+					</button>
+				</div>
+			{/if}
+
+			{#if field.type === 'phone'}
+				<label class="mt-3 block text-sm text-gray-700">
+					País padrão
+					<select
+						value={field.default_country ?? DEFAULT_COUNTRY}
+						onchange={(e) => (field.default_country = e.currentTarget.value)}
+						class="mt-1 block w-full max-w-xs {inputClass}"
+					>
+						{#each COUNTRIES as c (c.iso)}
+							<option value={c.iso}>{flag(c.iso)} {c.name} (+{c.dial})</option>
+						{/each}
+					</select>
+					<span class="mt-1 block text-xs text-gray-500">
+						Já vem selecionado para quem responde, que pode trocar.
+					</span>
+				</label>
+			{/if}
+
+			<div class="mt-3 flex items-center gap-4">
+				<label class="flex items-center gap-2 text-sm text-gray-700">
+					<input
+						type="checkbox"
+						bind:checked={field.required}
+						class="rounded border-gray-300 text-indigo-600"
+					/>
+					Obrigatória
+				</label>
+			</div>
+
+			<div class="mt-3 border-t border-gray-100 pt-3">
+				<ConditionEditor bind:condition={field.condition} {candidates} />
+			</div>
+
+			<details class="mt-3 border-t border-gray-100 pt-3">
+				<summary class="cursor-pointer text-sm text-gray-600">Mais opções</summary>
+				<div class="mt-3 grid gap-3 sm:grid-cols-2">
+					<label class="text-sm text-gray-700 sm:col-span-2">
+						Descrição
+						<input type="text" bind:value={field.description} class="mt-1 {inputClass}" />
+					</label>
+
+					{#if isText(field.type) || field.type === 'number'}
+						<label class="text-sm text-gray-700 sm:col-span-2">
+							Texto de exemplo (placeholder)
+							<input type="text" bind:value={field.placeholder} class="mt-1 {inputClass}" />
+						</label>
+					{/if}
+
+					{#if isText(field.type)}
+						<label class="text-sm text-gray-700">
+							Mínimo de caracteres
+							<input
+								type="number"
+								min="0"
+								bind:value={field.min_length}
+								class="mt-1 {inputClass}"
+							/>
+						</label>
+						<label class="text-sm text-gray-700">
+							Máximo de caracteres
+							<input
+								type="number"
+								min="1"
+								bind:value={field.max_length}
+								class="mt-1 {inputClass}"
+							/>
+						</label>
+					{:else if field.type === 'number'}
+						<label class="text-sm text-gray-700">
+							Valor mínimo
+							<input type="number" step="any" bind:value={field.min} class="mt-1 {inputClass}" />
+						</label>
+						<label class="text-sm text-gray-700">
+							Valor máximo
+							<input type="number" step="any" bind:value={field.max} class="mt-1 {inputClass}" />
+						</label>
+					{/if}
+
+					<label class="text-sm text-gray-700 sm:col-span-2">
+						Identificador (chave usada nas respostas)
+						<input
+							type="text"
+							value={field.id}
+							onchange={(e) => onidchange(e.currentTarget.value)}
+							class="mt-1 font-mono {inputClass}"
+						/>
+					</label>
+				</div>
+			</details>
+
+			{#if errors.length}
+				<ul role="alert" class="mt-3 space-y-1 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+					{#each errors as e, ei (ei)}<li>{e}</li>{/each}
+				</ul>
+			{/if}
+
+			<div class="mt-4 flex justify-end gap-1 border-t border-gray-100 pt-3">
+				<button type="button" class={smallButton} onclick={onduplicate}>Duplicar</button>
+				<button type="button" class="{smallButton} text-red-600 hover:bg-red-50" onclick={onremove}>
+					Excluir
+				</button>
+			</div>
+		</div>
+	{/if}
+</article>

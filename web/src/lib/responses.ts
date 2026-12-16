@@ -1,0 +1,114 @@
+import { isEmptyAnswer, visibleFieldIds, type Answer, type Answers } from './conditions.ts';
+import type { Ending } from './ending.ts';
+import type { Field } from './forms.ts';
+import { formatPhone, phoneError } from './phone.ts';
+
+export interface PublicForm {
+	id: string;
+	version: number;
+	title: string;
+	description: string;
+	fields: Field[];
+	ending: Ending;
+}
+
+export interface FormResponse {
+	id: string;
+	form_id: string;
+	version: number;
+	answers: Record<string, Answer>;
+	submitted_at: string;
+}
+
+/** Answers to send: only visible, non-empty ones (the API drops hidden answers anyway). */
+export function buildSubmission(fields: Field[], answers: Answers): Answers {
+	const visible = visibleFieldIds(fields, answers);
+	const out: Answers = {};
+	for (const f of fields) {
+		if (visible.has(f.id) && !isEmptyAnswer(answers[f.id])) out[f.id] = answers[f.id];
+	}
+	return out;
+}
+
+// Something@domain.tld without spaces. The API (net/mail) has the final say.
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Client-side checks for visible fields (required answers, email and phone format), so
+ * the user gets instant feedback before the API validates the submission.
+ */
+export function clientErrors(fields: Field[], answers: Answers): Record<string, string> {
+	const visible = visibleFieldIds(fields, answers);
+	const errors: Record<string, string> = {};
+	for (const f of fields) {
+		if (!visible.has(f.id)) continue;
+		const value = answers[f.id];
+		if (isEmptyAnswer(value)) {
+			if (f.required)
+				errors[f.id] =
+					f.type === 'checkbox'
+						? 'Marque esta opção para continuar.'
+						: 'Esta pergunta é obrigatória.';
+		} else if (f.type === 'email' && !EMAIL_PATTERN.test(String(value).trim())) {
+			errors[f.id] = 'Informe um email válido, como nome@exemplo.com.';
+		} else if (f.type === 'phone') {
+			const msg = phoneError(String(value));
+			if (msg) errors[f.id] = msg;
+		}
+	}
+	return errors;
+}
+
+// Messages produced by ValidateAnswers in app/internal/models/answers.go.
+const ANSWER_ERROR_TEXT: [RegExp, (m: RegExpExecArray) => string][] = [
+	[/^is required$/, () => 'Esta pergunta é obrigatória.'],
+	[/^must be >= (.+)$/, (m) => `Informe um valor maior ou igual a ${m[1]}.`],
+	[/^must be <= (.+)$/, (m) => `Informe um valor menor ou igual a ${m[1]}.`],
+	[/^must be at least (\d+) characters$/, (m) => `Use pelo menos ${m[1]} caracteres.`],
+	[/^must be at most (\d+) characters$/, (m) => `Use no máximo ${m[1]} caracteres.`],
+	[/^has invalid value$/, () => 'Resposta inválida.']
+];
+
+/** Groups API details ("answers.<id>: <message>") by field id, translated. */
+export function answerErrors(details: string[]): {
+	byField: Record<string, string>;
+	other: string[];
+} {
+	const byField: Record<string, string> = {};
+	const other: string[] = [];
+	for (const d of details) {
+		const m = /^answers\.([^:]+): (.*)$/.exec(d);
+		if (!m) {
+			other.push(d);
+			continue;
+		}
+		const [, id, msg] = m;
+		const rule = ANSWER_ERROR_TEXT.map(([re, text]) => [re.exec(msg), text] as const).find(
+			([x]) => x
+		);
+		byField[id] = rule ? rule[1](rule[0]!) : msg;
+	}
+	return { byField, other };
+}
+
+/** Human-readable answer for the responses table (option labels instead of values). */
+export function formatAnswer(field: Field, value: Answer): string {
+	if (isEmptyAnswer(value)) return field.type === 'checkbox' && value === false ? 'Não' : '';
+	const optionLabel = (v: string) => field.options?.find((o) => o.value === v)?.label ?? v;
+	switch (field.type) {
+		case 'checkbox':
+			return value === true ? 'Sim' : 'Não';
+		case 'single_choice':
+			return optionLabel(String(value));
+		case 'multiple_choice':
+			return Array.isArray(value) ? value.map(optionLabel).join(', ') : String(value);
+		case 'date': {
+			const [y, mo, d] = String(value).split('-');
+			return d ? `${d}/${mo}/${y}` : String(value);
+		}
+		case 'phone':
+			return formatPhone(String(value));
+		default:
+			return String(value);
+	}
+}
