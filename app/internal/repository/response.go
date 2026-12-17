@@ -30,12 +30,16 @@ func (r *ResponseRepository) Create(ctx context.Context, resp *models.Response) 
 	if meta == nil {
 		meta = map[string]string{} // column is NOT NULL
 	}
+	tracking := resp.Tracking
+	if tracking == nil {
+		tracking = map[string]string{}
+	}
 	err := r.pool.QueryRow(
 		ctx,
-		`INSERT INTO responses (form_id, version_id, answers, meta)
-		VALUES ($1, $2, $3, $4)
+		`INSERT INTO responses (form_id, version_id, answers, meta, tracking)
+		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, submitted_at`,
-		resp.FormID, resp.VersionID, resp.Answers, meta,
+		resp.FormID, resp.VersionID, resp.Answers, meta, tracking,
 	).Scan(&resp.ID, &resp.SubmittedAt)
 	return mapError(err)
 }

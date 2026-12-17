@@ -45,6 +45,12 @@ describe('integration helpers', () => {
 
 	it('translates delivery errors', () => {
 		expect(friendlyError('remote returned HTTP 405')).toBe('O endereço respondeu HTTP 405');
+		expect(friendlyError('meta returned HTTP 400: Invalid OAuth access token.')).toBe(
+			'Token da Meta inválido ou expirado'
+		);
+		expect(friendlyError('meta returned HTTP 400: Invalid parameter')).toBe(
+			'A Meta recusou: Invalid parameter'
+		);
 		expect(friendlyError('Pipedrive returned HTTP 401')).toBe('Token do Pipedrive inválido (401)');
 		expect(friendlyError('Pipedrive returned HTTP 429')).toBe('Limite de requisições do Pipedrive');
 		expect(friendlyError('blocked webhook address')).toBe('Endereço bloqueado (rede interna)');

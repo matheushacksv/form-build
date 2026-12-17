@@ -47,7 +47,7 @@ func (h *integrationHandler) Save(c *gin.Context) {
 		return
 	}
 	var in integrationInput
-	if c.ShouldBindJSON(&in) != nil || (in.Kind != "webhook" && in.Kind != "pipedrive") {
+	if c.ShouldBindJSON(&in) != nil || (in.Kind != "webhook" && in.Kind != "pipedrive" && in.Kind != "meta") {
 		c.JSON(400, gin.H{"error": "invalid integration"})
 		return
 	}
@@ -73,6 +73,24 @@ func (h *integrationHandler) Save(c *gin.Context) {
 			secret, _ = integrations.GenerateSecret()
 		}
 		in.Config["secret"] = secret
+	}
+	if in.Kind == "meta" {
+		delete(in.Config, "has_token")
+		if err := integrations.ValidateMetaConfig(in.Config); err != nil {
+			c.JSON(400, gin.H{"error": err.Error()})
+			return
+		}
+		// Write-only token: a blank one keeps what is stored.
+		token, _ := in.Config["access_token"].(string)
+		token = strings.TrimSpace(token)
+		if token == "" && c.Param("iid") != "" {
+			token = h.svc.StoredMetaToken(c, f.ID, c.Param("iid"))
+		}
+		if token == "" || len(token) > 1000 {
+			c.JSON(400, gin.H{"error": "access_token required"})
+			return
+		}
+		in.Config["access_token"] = token
 	}
 	if in.Kind == "pipedrive" {
 		delete(in.Config, "api_token")

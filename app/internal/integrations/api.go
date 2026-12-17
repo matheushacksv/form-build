@@ -54,6 +54,16 @@ func (s *Service) List(ctx context.Context, formID string) ([]PublicRecord, erro
 	return out, rows.Err()
 }
 func (x *PublicRecord) scrub() {
+	if x.Kind == "meta" {
+		// The token is write-only: the editor only learns whether one is stored.
+		var c map[string]any
+		_ = json.Unmarshal(x.Config, &c)
+		token, _ := c["access_token"].(string)
+		delete(c, "access_token")
+		c["has_token"] = token != ""
+		x.Config, _ = json.Marshal(c)
+		return
+	}
 	if x.Kind != "pipedrive" {
 		return
 	}
@@ -96,6 +106,14 @@ func (s *Service) Delete(ctx context.Context, formID, id string) error {
 	}
 	return err
 }
+
+// StoredMetaToken returns the access token saved on a form's Meta Ads integration.
+func (s *Service) StoredMetaToken(ctx context.Context, formID, id string) string {
+	var token string
+	_ = s.Pool.QueryRow(ctx, `SELECT coalesce(config->>'access_token','') FROM form_integrations WHERE form_id=$1 AND id=$2 AND kind='meta'`, formID, id).Scan(&token)
+	return token
+}
+
 func (s *Service) StoredToken(ctx context.Context, id string) (string, error) {
 	var token string
 	err := s.Pool.QueryRow(ctx, `SELECT config->>'api_token' FROM form_integrations WHERE id=$1 AND kind='pipedrive'`, id).Scan(&token)
@@ -169,6 +187,10 @@ func (s *Service) TestIntegration(ctx context.Context, id string) (int, string, 
 	_ = json.Unmarshal(cfg, &c)
 	if kind == "webhook" {
 		status, err := s.Test(ctx, PublicRecord{Record: Record{Kind: kind, Config: cfg}})
+		return status, "", err
+	}
+	if kind == "meta" {
+		status, err := s.testMeta(ctx, c)
 		return status, "", err
 	}
 	token, err := s.PipedriveToken(ctx, ownerID)

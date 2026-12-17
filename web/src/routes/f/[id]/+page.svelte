@@ -8,6 +8,7 @@
 	import type { Answers } from '#lib/conditions.ts';
 	import { hiddenAnswersFromUrl } from '#lib/pipe.ts';
 	import { loadMeta, type Meta } from '#lib/tracking.ts';
+	import { collectTracking, startPixel, trackConversion } from '#lib/meta-pixel.ts';
 	import { answerErrors, buildSubmission, clientErrors, type PublicForm } from '#lib/responses.ts';
 
 	let form = $state<PublicForm | null>(null);
@@ -39,6 +40,7 @@
 				form = f;
 				meta = loadMeta(f.id);
 				trackOnce('view');
+				if (f.meta_pixel_id) startPixel(f.meta_pixel_id);
 				answers = hiddenAnswersFromUrl(f.fields, page.url.searchParams);
 				stage = f.welcome.enabled ? 'welcome' : 'form';
 			})
@@ -61,15 +63,25 @@
 		}
 
 		sending = true;
+		// Meta Ads: the same event_id goes to the API (Conversions API) and the Pixel.
+		const tracking = form.meta_pixel_id ? collectTracking(meta.fbclid) : undefined;
 		try {
 			await api(`/public/forms/${form.id}/responses`, {
 				method: 'POST',
 				body: JSON.stringify({
 					answers: buildSubmission(form.fields, answers),
 					version: form.version,
-					meta
+					meta,
+					tracking
 				})
 			});
+			// Only after the response is stored: a conversion without a lead would
+			// teach the campaign to optimize for nothing.
+			if (tracking) {
+				trackConversion(form.meta_event_name || 'Lead', tracking.event_id, {
+					content_name: form.title
+				});
+			}
 			stage = 'ending';
 			window.scrollTo({ top: 0 });
 		} catch (err) {

@@ -22,6 +22,9 @@ type responseRequest struct {
 	Version int `json:"version"`
 	// Meta is optional traffic-source data; sanitized, never fails the submission.
 	Meta any `json:"meta"`
+	// Tracking is Meta Pixel matching data (event_id, fbp, fbc, page URL); sent only by
+	// forms with a Pixel. Sanitized, never fails the submission.
+	Tracking any `json:"tracking"`
 }
 
 // SubmitResponse stores a public submission to a published form.
@@ -51,7 +54,8 @@ func SubmitResponse(forms *repository.FormRepository, responses *repository.Resp
 			return
 		}
 
-		resp := &models.Response{FormID: live.FormID, VersionID: live.ID, Answers: cleaned, Meta: models.SanitizeMeta(req.Meta)}
+		resp := &models.Response{FormID: live.FormID, VersionID: live.ID, Answers: cleaned, Meta: models.SanitizeMeta(req.Meta),
+			Tracking: models.SanitizeTracking(req.Tracking, c.ClientIP(), c.Request.UserAgent())}
 		if err := responses.Create(ctx, resp); err != nil {
 			respondResponseError(c, "create response", err)
 			return

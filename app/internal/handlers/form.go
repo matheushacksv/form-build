@@ -188,17 +188,20 @@ func GetPublicForm(repo *repository.FormRepository) gin.HandlerFunc {
 			respondFormError(c, "get public form", err)
 			return
 		}
+		pixelID, eventName := repo.MetaPixel(c.Request.Context(), v.FormID)
 		c.JSON(http.StatusOK, models.PublicForm{
-			ID:          v.FormID,
-			Version:     v.Version,
-			Title:       v.Title,
-			Description: v.Description,
-			Fields:      v.Fields,
-			Ending:      v.Ending,
-			Theme:       v.Theme,
-			Welcome:     v.Welcome,
-			Settings:    v.Settings,
-			Endings:     v.Endings,
+			MetaPixelID:   pixelID,
+			MetaEventName: eventName,
+			ID:            v.FormID,
+			Version:       v.Version,
+			Title:         v.Title,
+			Description:   v.Description,
+			Fields:        v.Fields,
+			Ending:        v.Ending,
+			Theme:         v.Theme,
+			Welcome:       v.Welcome,
+			Settings:      v.Settings,
+			Endings:       v.Endings,
 		})
 	}
 }

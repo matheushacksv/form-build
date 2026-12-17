@@ -282,3 +282,15 @@ func (r *FormRepository) Duplicate(ctx context.Context, id, ownerID string) (*mo
 	}
 	return out, nil
 }
+
+// MetaPixel returns the Pixel ID and event name of the form's active Meta Ads
+// integration, or "" and "". Errors also return "": a missing Pixel must never break
+// the public form.
+func (r *FormRepository) MetaPixel(ctx context.Context, formID string) (pixelID, eventName string) {
+	_ = r.pool.QueryRow(ctx, `SELECT coalesce(config->>'pixel_id',''),coalesce(nullif(config->>'event_name',''),'Lead')
+		FROM form_integrations WHERE form_id=$1 AND kind='meta' AND enabled ORDER BY created_at LIMIT 1`, formID).Scan(&pixelID, &eventName)
+	if pixelID == "" {
+		return "", ""
+	}
+	return pixelID, eventName
+}

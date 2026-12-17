@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { inputHints } from '#lib/autofill.ts';
+	import { suggestEmail } from '#lib/email-typo.ts';
 	import type { Answers } from '#lib/conditions.ts';
 	import type { Field } from '#lib/forms.ts';
 	import FbIcon from './FbIcon.svelte';
@@ -14,6 +15,7 @@
 		errors = {},
 		disabled = false,
 		large = false,
+		emailTips = $bindable({}),
 		onpick
 	}: {
 		fields: Field[];
@@ -23,6 +25,9 @@
 		disabled?: boolean;
 		/** The only question on screen: bigger title. */
 		large?: boolean;
+		/** E-mail questions whose typo tip ("Você quis dizer …?") is shown: set once the
+		 * person leaves the field, or by the parent before moving on. */
+		emailTips?: Record<string, boolean>;
 		/** A choice option was clicked with the pointer (for auto-advance). */
 		onpick?: (fieldId: string) => void;
 	} = $props();
@@ -118,10 +123,29 @@
 						maxlength={f.max_length}
 						value={(answers[f.id] as string) ?? ''}
 						oninput={(e) => (answers[f.id] = e.currentTarget.value)}
+						onblur={() => {
+							if (f.type === 'email') emailTips[f.id] = true;
+						}}
 						aria-invalid={err ? true : undefined}
 						aria-describedby={err ? errId : undefined}
 						class={inputClass}
 					/>
+					{#if f.type === 'email' && emailTips[f.id]}
+						{@const tip = suggestEmail((answers[f.id] as string) ?? '')}
+						<p aria-live="polite" class="mt-2 text-sm text-(--fb-muted)">
+							{#if tip}
+								Você quis dizer
+								<button
+									type="button"
+									{disabled}
+									onclick={() => (answers[f.id] = tip)}
+									class="font-semibold text-(--fb-text) underline decoration-(--fb-primary) underline-offset-2"
+								>
+									{tip}
+								</button>?
+							{/if}
+						</p>
+					{/if}
 				{:else if f.type === 'phone'}
 					<PhoneInput
 						id={inputId}

@@ -27,6 +27,8 @@
 		PipedriveAccount
 	} from '#lib/integrations.ts';
 	import PipedriveMapping from './PipedriveMapping.svelte';
+	import { inputHints } from '#lib/autofill.ts';
+	import { META_EVENTS, validPixelId } from '#lib/integrations.ts';
 	import { configText } from '#lib/integrations.ts';
 	import { resolve } from '$app/paths';
 	type Pipeline = { id: number; name: string; stages?: { id: number; name: string }[] };
@@ -50,10 +52,19 @@
 	let showSecret = $state(false);
 	let webhookEnabled = $state(true);
 	let pipedriveEnabled = $state(true);
+	let metaEnabled = $state(true);
+	let metaPixel = $state('');
+	// Write-only: blank keeps the stored token.
+	let metaToken = $state('');
+	let metaEvent = $state('Lead');
+	let metaTestCode = $state('');
+	let metaNameField = $state('');
 	let hydrated = false;
 	const base = $derived(`/forms/${formId}/integrations`);
 	const webhook = $derived(items.find((x) => x.kind === 'webhook'));
 	const pipedrive = $derived(items.find((x) => x.kind === 'pipedrive'));
+	const meta = $derived(items.find((x) => x.kind === 'meta'));
+	const nameChoices = $derived(fields.filter((f) => f.type === 'short_text'));
 	const stages = $derived(pipelines.find((p) => String(p.id) === pipelineId)?.stages ?? []);
 	const chips = $derived(fields.filter((f) => f.type !== 'page'));
 	const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
@@ -123,6 +134,18 @@
 				url = configText(webhook.config.url);
 				webhookEnabled = webhook.enabled;
 			}
+			if (meta) {
+				metaPixel = configText(meta.config.pixel_id);
+				metaEvent = configText(meta.config.event_name, 'Lead');
+				metaTestCode = configText(meta.config.test_event_code);
+				metaNameField = configText(meta.config.name_field);
+				metaEnabled = meta.enabled;
+			} else {
+				// The question that asks the person's name, guessed from its label.
+				metaNameField =
+					fields.find((f) => f.type === 'short_text' && inputHints(f).autocomplete === 'name')
+						?.id ?? '';
+			}
 			if (pipedrive) {
 				mappings = configMappings(pipedrive.config);
 				owner = ownerFromConfig(pipedrive.config);
@@ -154,25 +177,46 @@
 				return;
 			}
 		}
+		if (kind === 'meta') {
+			if (!validPixelId(metaPixel)) {
+				toast.error('Informe o ID do Pixel (somente números).');
+				return;
+			}
+			if (!item && !metaToken.trim()) {
+				toast.error('Informe o token de acesso da API de Conversões.');
+				return;
+			}
+		}
 		await run(`save-${kind}`, async () => {
 			try {
 				const config =
 					kind === 'webhook'
 						? { url, secret: item?.config.secret }
-						: {
-								mappings: cleanMappings(mappings),
-								owner: ownerPayload(owner),
-								deal_title: dealTitle,
-								pipeline_id: pipelineId,
-								stage_id: stageId
-							};
-				const on = enabled ?? (kind === 'webhook' ? webhookEnabled : pipedriveEnabled);
+						: kind === 'meta'
+							? {
+									pixel_id: metaPixel.trim(),
+									access_token: metaToken.trim(),
+									event_name: metaEvent,
+									test_event_code: metaTestCode.trim(),
+									name_field: metaNameField
+								}
+							: {
+									mappings: cleanMappings(mappings),
+									owner: ownerPayload(owner),
+									deal_title: dealTitle,
+									pipeline_id: pipelineId,
+									stage_id: stageId
+								};
+				const on =
+					enabled ??
+					(kind === 'webhook' ? webhookEnabled : kind === 'meta' ? metaEnabled : pipedriveEnabled);
 				const saved = await api<Integration>(item ? `${base}/${item.id}` : base, {
 					method: item ? 'PUT' : 'POST',
 					body: JSON.stringify({ kind, enabled: on, config })
 				});
 				if (kind === 'webhook' && !item && saved.config.secret)
 					await copyText(configText(saved.config.secret), 'Segredo copiado.');
+				if (kind === 'meta') metaToken = '';
 				toast.success('Integração salva.');
 				await load();
 			} catch {
@@ -181,8 +225,10 @@
 		});
 	}
 	async function toggle(kind: IntegrationKind, item?: Integration) {
-		const next = kind === 'webhook' ? !webhookEnabled : !pipedriveEnabled;
+		const next =
+			kind === 'webhook' ? !webhookEnabled : kind === 'meta' ? !metaEnabled : !pipedriveEnabled;
 		if (kind === 'webhook') webhookEnabled = next;
+		else if (kind === 'meta') metaEnabled = next;
 		else pipedriveEnabled = next;
 		if (item) await save(kind, item, next);
 	}
@@ -202,7 +248,11 @@
 					method: 'POST'
 				});
 				toast[r.success ? 'success' : 'error'](
-					r.success ? 'Teste enviado.' : friendlyError(r.error) || 'Falha no teste.'
+					r.success
+						? i.kind === 'meta'
+							? 'Teste enviado. Confira em Eventos de teste no Gerenciador de Eventos.'
+							: 'Teste enviado.'
+						: friendlyError(r.error) || 'Falha no teste.'
 				);
 			} catch {
 				toast.error('Falha no teste.');
@@ -553,5 +603,99 @@
 			{/if}
 		</div>
 		{#if pipedrive}{@render deliveries(pipedrive)}{/if}
+	</div>
+	<div class={card}>
+		{@render header(
+			'Meta Ads (Pixel + API de Conversões)',
+			'Avisa a Meta a cada resposta, pelo navegador e pelo servidor, para as campanhas otimizarem por leads reais.',
+			metaEnabled,
+			() => void toggle('meta', meta),
+			!!busy['save-meta']
+		)}
+		<div class="mt-4 grid gap-4 sm:grid-cols-2">
+			<label class="block text-sm font-medium">
+				ID do Pixel
+				<input
+					class={input}
+					inputmode="numeric"
+					bind:value={metaPixel}
+					placeholder="Ex.: 123456789012345"
+				/>
+			</label>
+			<label class="block text-sm font-medium">
+				Token de acesso (API de Conversões)
+				<input
+					class="{input} font-mono"
+					type="password"
+					autocomplete="off"
+					bind:value={metaToken}
+					placeholder={meta?.config.has_token ? 'Salvo. Deixe em branco para manter' : 'EAAB…'}
+				/>
+			</label>
+			<label class="block text-sm font-medium">
+				Evento enviado
+				<select class={input} bind:value={metaEvent}>
+					{#each META_EVENTS as e (e.value)}
+						<option value={e.value}>{e.label}</option>
+					{/each}
+				</select>
+			</label>
+			<label class="block text-sm font-medium">
+				Pergunta do nome
+				<select class={input} bind:value={metaNameField}>
+					<option value="">Não enviar nome</option>
+					{#each nameChoices as f (f.id)}
+						<option value={f.id}>{f.label || 'Sem título'}</option>
+					{/each}
+				</select>
+			</label>
+		</div>
+		<p class="mt-3 text-xs text-gray-500">
+			E-mail e telefone são enviados automaticamente, criptografados (SHA-256) como a Meta exige.
+			Pixel e servidor usam o mesmo ID de evento, então a Meta conta cada lead uma vez só. O token
+			fica em Gerenciador de Eventos → seu Pixel → Configurações → API de Conversões → Gerar token
+			de acesso.
+		</p>
+		<details class="mt-3 text-sm">
+			<summary class="cursor-pointer text-gray-600">Testar no Gerenciador de Eventos</summary>
+			<label class="mt-2 block text-sm font-medium">
+				Código de teste
+				<input class={input} bind:value={metaTestCode} placeholder="Ex.: TEST12345" />
+			</label>
+			<p class="mt-1 text-xs text-gray-500">
+				Copie o código da aba "Eventos de teste", salve e clique em "Enviar teste". O teste aparece
+				só lá e não conta como conversão. Respostas reais nunca usam este código.
+			</p>
+		</details>
+		<div class="mt-5 flex flex-wrap items-center gap-2">
+			<button
+				type="button"
+				class={btnPrimary}
+				disabled={busy['save-meta']}
+				onclick={() => save('meta', meta)}
+			>
+				{busy['save-meta'] ? 'Salvando…' : 'Salvar'}
+			</button>
+			{#if meta}
+				<button
+					type="button"
+					class={btnSecondary}
+					disabled={busy['test-meta'] || !metaTestCode.trim()}
+					title={metaTestCode.trim() ? '' : 'Preencha e salve o código de teste'}
+					onclick={() => test(meta)}
+				>
+					{busy['test-meta'] ? 'Enviando…' : 'Enviar teste'}
+				</button>
+				<button
+					type="button"
+					class={btnDanger}
+					disabled={busy['remove-meta']}
+					onclick={() => remove(meta)}
+				>
+					Excluir
+				</button>
+			{/if}
+		</div>
+		{#if meta}{@render deliveries(meta)}{/if}
 	</div>
 </section>

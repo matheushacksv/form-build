@@ -5,6 +5,7 @@
 	import { visibleFieldIds, visiblePages, type Answers } from '#lib/conditions.ts';
 	import { TRUST_TEXT, type Settings } from '#lib/design.ts';
 	import type { Field } from '#lib/forms.ts';
+	import { suggestEmail } from '#lib/email-typo.ts';
 	import { clientErrors } from '#lib/responses.ts';
 	import { buildSteps } from '#lib/steps.ts';
 	import FbIcon from './FbIcon.svelte';
@@ -121,11 +122,14 @@
 		if (untrack(() => autofocus)) focusFirst();
 	});
 
-	// One question per screen: picking a single-choice option with the mouse moves on.
+	// A step whose only question is a single choice moves on when an option is picked with
+	// the pointer (one question per screen, or a page with just that question). Never on
+	// the last step: sending stays a deliberate tap.
 	let autoAdvance: ReturnType<typeof setTimeout> | undefined;
 	function picked(id: string) {
-		const only = current?.questions.length === 1 ? current.questions[0] : undefined;
-		if (!onePerScreen || isLast || only?.type !== 'single_choice' || only.id !== id) return;
+		const shown = current?.questions.filter((q) => q.type !== 'hidden' && visible.has(q.id));
+		const only = shown?.length === 1 ? shown[0] : undefined;
+		if (isLast || only?.type !== 'single_choice' || only.id !== id) return;
 		clearTimeout(autoAdvance);
 		autoAdvance = setTimeout(next, 280);
 	}
@@ -151,8 +155,27 @@
 		goTo(index + 1);
 	}
 
+	// Typo tips for e-mail questions; `tipFor` is the value each tip was last shown for.
+	let emailTips = $state<Record<string, boolean>>({});
+	let tipFor: Record<string, string> = {};
+
+	/** True when a new "Você quis dizer …?" tip appeared: stop once so it can be read. */
+	function stopForEmailTip(): boolean {
+		let stop = false;
+		for (const q of current?.questions ?? []) {
+			const value = answers[q.id];
+			if (q.type !== 'email' || !visible.has(q.id) || typeof value !== 'string') continue;
+			if (!suggestEmail(value) || tipFor[q.id] === value) continue;
+			tipFor[q.id] = value;
+			emailTips[q.id] = true;
+			stop = true;
+		}
+		return stop;
+	}
+
 	function handleSubmit(event: SubmitEvent) {
 		event.preventDefault();
+		if (stopForEmailTip()) return;
 		if (!isLast) next();
 		else onsubmit?.();
 	}
@@ -235,6 +258,7 @@
 					errors={shownErrors}
 					{disabled}
 					large={onePerScreen && current.questions.length === 1}
+					bind:emailTips
 					onpick={picked}
 				/>
 			</div>

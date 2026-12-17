@@ -13,4 +13,7 @@ type Response struct {
 	SubmittedAt time.Time      `json:"submitted_at"`
 	// Meta is the traffic source captured by the public form (utm_*, click ids, referrer).
 	Meta map[string]string `json:"meta,omitempty"`
+	// Tracking is matching data for the Meta Conversions API (see SanitizeTracking).
+	// Never sent to the dashboard nor to webhooks.
+	Tracking map[string]string `json:"-"`
 }

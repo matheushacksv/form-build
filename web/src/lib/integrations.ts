@@ -1,6 +1,6 @@
 import type { Field, FieldType } from './forms.ts';
 
-export type IntegrationKind = 'webhook' | 'pipedrive';
+export type IntegrationKind = 'webhook' | 'pipedrive' | 'meta';
 export type Integration = {
 	id: string;
 	kind: IntegrationKind;
@@ -41,6 +41,11 @@ export function friendlyError(raw?: string | null): string {
 	if (!msg) return '';
 	const lower = msg.toLowerCase();
 	const http = /returned http (\d{3})/i.exec(msg)?.[1];
+	if (lower.startsWith('meta returned http')) {
+		const detail = msg.replace(/^meta returned http \d{3}:?\s*/i, '');
+		if (/access token|oauth/i.test(detail)) return 'Token da Meta inválido ou expirado';
+		return detail ? `A Meta recusou: ${detail}` : `A Meta respondeu HTTP ${http}`;
+	}
 	if (/pipedrive/i.test(msg) && http) {
 		if (http === '401' || http === '403') return `Token do Pipedrive inválido (${http})`;
 		if (http === '429') return 'Limite de requisições do Pipedrive';
@@ -425,3 +430,17 @@ export function isNotConnectedError(err: unknown): boolean {
 		err.message === 'pipedrive_not_connected'
 	);
 }
+
+// ---- Meta Ads (Pixel + Conversions API) ----
+
+/** Standard events a form can report, with plain pt-BR names. */
+export const META_EVENTS: { value: string; label: string }[] = [
+	{ value: 'Lead', label: 'Lead (cadastro de interessado)' },
+	{ value: 'CompleteRegistration', label: 'Cadastro concluído' },
+	{ value: 'SubmitApplication', label: 'Aplicação enviada' },
+	{ value: 'Contact', label: 'Contato' },
+	{ value: 'Schedule', label: 'Agendamento' }
+];
+
+/** Pixel IDs are numbers only (5 to 20 digits). */
+export const validPixelId = (v: string) => /^[0-9]{5,20}$/.test(v.trim());

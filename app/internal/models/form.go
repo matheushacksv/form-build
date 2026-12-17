@@ -77,6 +77,12 @@ type PublicForm struct {
 	Welcome     Welcome         `json:"welcome"`
 	Settings    Settings        `json:"settings"`
 	Endings     []EndingVariant `json:"endings"`
+	// MetaPixelID is set when the form has an active Meta Ads integration: the page
+	// loads the Pixel and fires the conversion with the same event_id as the API.
+	MetaPixelID string `json:"meta_pixel_id,omitempty"`
+	// MetaEventName is the standard event both the Pixel and the API send (same name
+	// and event_id, so Meta deduplicates them).
+	MetaEventName string `json:"meta_event_name,omitempty"`
 }
 
 // FormSummary is the list view of a form, without its fields.

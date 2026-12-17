@@ -16,6 +16,10 @@ export interface PublicForm {
 	welcome: Welcome;
 	settings: Settings;
 	endings: EndingVariant[];
+	/** Set when the form has an active Meta Ads integration. */
+	meta_pixel_id?: string;
+	/** Event both the Pixel and the Conversions API send (default Lead). */
+	meta_event_name?: string;
 }
 
 export interface FormResponse {
