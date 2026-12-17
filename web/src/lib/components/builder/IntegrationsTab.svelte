@@ -8,6 +8,7 @@
 		friendlyError,
 		cleanMappings,
 		configMappings,
+		isNotConnectedError,
 		insertPlaceholder,
 		mappingsValid,
 		ownerFromConfig,
@@ -22,17 +23,20 @@
 		Mapping,
 		OwnerConfig,
 		PdFields,
-		PdUser
+		PdUser,
+		PipedriveAccount
 	} from '#lib/integrations.ts';
 	import PipedriveMapping from './PipedriveMapping.svelte';
 	import { configText } from '#lib/integrations.ts';
+	import { resolve } from '$app/paths';
 	type Pipeline = { id: number; name: string; stages?: { id: number; name: string }[] };
 	let { formId, fields }: { formId: string; fields: Field[] } = $props();
 	let items = $state<Integration[]>([]);
 	let logs = $state<Record<string, Delivery[]>>({});
 	let busy = $state<Record<string, boolean>>({});
 	let url = $state('');
-	let token = $state('');
+	let notConnected = $state(false);
+	let account = $state<PipedriveAccount | null>(null);
 	let mappings = $state<Mapping[]>([]);
 	let owner = $state<OwnerConfig>({ mode: 'none', user_ids: [] });
 	let pdFields = $state<PdFields | null>(null);
@@ -80,16 +84,20 @@
 			logs[i.id] = l.data;
 		}
 	}
-	async function connect(silent = false) {
-		const body = JSON.stringify({ api_token: token });
-		const post = { method: 'POST', body } as const;
+	async function loadPipedrive() {
+		notConnected = false;
+		const post = { method: 'POST' } as const;
 		try {
 			const x = await api<{ data: Pipeline[] }>(`${base}/pipedrive/pipelines`, post);
 			pipelines = x.data;
-			if (!silent) toast.success('Pipedrive conectado.');
-		} catch {
-			if (!silent) toast.error('Não foi possível conectar ao Pipedrive.');
+		} catch (e) {
+			if (isNotConnectedError(e)) {
+				notConnected = true;
+				return;
+			}
 		}
+		if (!account)
+			account = await api<PipedriveAccount>('/me/integrations/pipedrive').catch(() => null);
 		fieldsError = '';
 		usersError = '';
 		const [pf, us] = await Promise.allSettled([
@@ -102,9 +110,9 @@
 				deal: pf.value.deal ?? [],
 				organization: pf.value.organization ?? []
 			};
-		} else fieldsError = 'Não foi possível ler os campos do Pipedrive. Confira o token.';
+		} else fieldsError = 'Não foi possível ler os campos do Pipedrive. Tente de novo mais tarde.';
 		if (us.status === 'fulfilled') pdUsers = us.value.data ?? [];
-		else usersError = 'Não foi possível ler os usuários do Pipedrive. Confira o token.';
+		else usersError = 'Não foi possível ler os usuários do Pipedrive. Tente de novo mais tarde.';
 	}
 	async function load() {
 		const r = await api<{ data: Integration[] }>(base);
@@ -122,8 +130,12 @@
 				pipelineId = configText(pipedrive.config.pipeline_id);
 				stageId = configText(pipedrive.config.stage_id);
 				pipedriveEnabled = pipedrive.enabled;
-				if (pipedrive.api_token_set) void connect(true);
-			} else mappings = suggestMappings(fields);
+				if (pipedrive.account_connected === false) notConnected = true;
+				else void loadPipedrive();
+			} else {
+				mappings = suggestMappings(fields);
+				void loadPipedrive();
+			}
 		}
 		await loadLogs();
 	}
@@ -148,7 +160,6 @@
 					kind === 'webhook'
 						? { url, secret: item?.config.secret }
 						: {
-								api_token: token,
 								mappings: cleanMappings(mappings),
 								owner: ownerPayload(owner),
 								deal_title: dealTitle,
@@ -162,7 +173,6 @@
 				});
 				if (kind === 'webhook' && !item && saved.config.secret)
 					await copyText(configText(saved.config.secret), 'Segredo copiado.');
-				if (kind === 'pipedrive') token = '';
 				toast.success('Integração salva.');
 				await load();
 			} catch {
@@ -450,31 +460,19 @@
 			() => void toggle('pipedrive', pipedrive),
 			!!busy['save-pipedrive']
 		)}
-		<label class="mt-4 block text-sm font-medium">
-			Token da API
-			<div class="mt-1 flex gap-2">
-				<input
-					class="min-w-0 flex-1 rounded-lg border-gray-300 text-sm"
-					type="password"
-					autocomplete="off"
-					bind:value={token}
-					placeholder={pipedrive?.api_token_set
-						? `•••• termina em ${pipedrive.api_token_last4}`
-						: ''}
-				/>
-				<button
-					type="button"
-					class={btnSecondary}
-					disabled={busy['connect'] || (!token && !pipedrive?.api_token_set)}
-					onclick={() => run('connect', () => connect())}
-				>
-					{busy['connect'] ? 'Conectando…' : 'Conectar'}
-				</button>
+		{#if notConnected}
+			<div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+				<p class="font-medium">Conecte o Pipedrive uma vez em Configurações</p>
+				<p class="mt-1">Depois disso, todos os seus formulários podem usar a mesma conta.</p>
+				<a href={resolve('/(app)/settings')} class="{btnPrimary} mt-3 inline-block">
+					Ir para Configurações
+				</a>
 			</div>
-			<span class="mt-1 block text-xs font-normal text-gray-500">
-				Onde encontro? Pipedrive → Configurações pessoais → API
-			</span>
-		</label>
+		{:else if account?.connected}
+			<p class="mt-4 text-sm text-gray-600">
+				Usando a conta Pipedrive de <strong>{account.company_name ?? 'sua empresa'}</strong>
+			</p>
+		{/if}
 		{#if pipelines.length}
 			<div class="mt-4 grid gap-4 sm:grid-cols-2">
 				<label class="block text-sm font-medium">
@@ -504,6 +502,7 @@
 			{fieldsError}
 			{usersError}
 			nextUserId={pipedrive?.owner_next_user_id}
+			nextPosition={pipedrive?.owner_next_position}
 		/>
 		<label class="mt-6 block text-sm font-medium">
 			Título do negócio
@@ -530,7 +529,8 @@
 			<button
 				type="button"
 				class={btnPrimary}
-				disabled={busy['save-pipedrive']}
+				disabled={busy['save-pipedrive'] ||
+					(owner.mode === 'round_robin' && !!owner.weights && !!validateOwner(owner))}
 				onclick={() => save('pipedrive', pipedrive)}
 			>
 				{busy['save-pipedrive'] ? 'Salvando…' : 'Salvar'}

@@ -6,6 +6,7 @@ import (
 	"form/internal/integrations"
 	"form/internal/models"
 	"form/internal/repository"
+	"math"
 	"net/http"
 	"strings"
 
@@ -74,13 +75,9 @@ func (h *integrationHandler) Save(c *gin.Context) {
 		in.Config["secret"] = secret
 	}
 	if in.Kind == "pipedrive" {
+		delete(in.Config, "api_token")
 		if err := integrations.NormalizePipedriveIDs(in.Config); err != nil {
 			c.JSON(400, gin.H{"error": err.Error()})
-			return
-		}
-		token, _ := in.Config["api_token"].(string)
-		if token == "" && c.Param("iid") == "" {
-			c.JSON(400, gin.H{"error": "api_token required"})
 			return
 		}
 		if _, hasMappings := in.Config["mappings"]; hasMappings {
@@ -179,25 +176,7 @@ func (h *integrationHandler) Test(c *gin.Context) {
 // pipedriveToken reads the optional api_token from the body, falling back to
 // the stored token of the form's Pipedrive integration.
 func (h *integrationHandler) pipedriveToken(c *gin.Context, formID string) string {
-	var req struct {
-		APIToken string `json:"api_token"`
-	}
-	_ = c.ShouldBindJSON(&req)
-	if req.APIToken != "" {
-		return req.APIToken
-	}
-	list, err := h.svc.List(c, formID)
-	if err != nil {
-		return ""
-	}
-	for _, item := range list {
-		if item.Kind == "pipedrive" { // Stored token remains private to the service.
-			if token, e := h.svc.StoredToken(c, item.ID); e == nil && token != "" {
-				return token
-			}
-		}
-	}
-	return ""
+	return h.svc.FormOwnerPipedriveToken(c, formID)
 }
 
 func (h *integrationHandler) Pipelines(c *gin.Context) {
@@ -207,7 +186,7 @@ func (h *integrationHandler) Pipelines(c *gin.Context) {
 	}
 	token := h.pipedriveToken(c, f.ID)
 	if token == "" {
-		c.JSON(400, gin.H{"error": "api_token required"})
+		c.JSON(409, gin.H{"error": "pipedrive_not_connected"})
 		return
 	}
 	out, err := h.svc.Pipelines(c, token)
@@ -226,7 +205,7 @@ func (h *integrationHandler) PipedriveFields(c *gin.Context) {
 	}
 	token := h.pipedriveToken(c, f.ID)
 	if token == "" {
-		c.JSON(400, gin.H{"error": "api_token required"})
+		c.JSON(409, gin.H{"error": "pipedrive_not_connected"})
 		return
 	}
 	out, err := h.svc.CustomFields(c, token)
@@ -245,7 +224,7 @@ func (h *integrationHandler) PipedriveUsers(c *gin.Context) {
 	}
 	token := h.pipedriveToken(c, f.ID)
 	if token == "" {
-		c.JSON(400, gin.H{"error": "api_token required"})
+		c.JSON(409, gin.H{"error": "pipedrive_not_connected"})
 		return
 	}
 	out, err := h.svc.Users(c, token)
@@ -326,6 +305,11 @@ func IntegrationFieldIDs(fields []models.Field, config map[string]any) error {
 			}
 			unique[n] = true
 		}
+		if rawW, has := owner["weights"]; has && rawW != nil {
+			if err := validateWeights(rawW, mode, len(ids)); err != nil {
+				return err
+			}
+		}
 	}
 	for _, id := range []string{"url"} {
 		if raw, ok := config[id].(string); ok && strings.TrimSpace(raw) == "" {
@@ -346,4 +330,25 @@ func validMappingTarget(t string) bool {
 		}
 	}
 	return false
+}
+
+// validateWeights checks owner.weights: round_robin only, one per user, each
+// > 0 with at most 2 decimals, summing to 100 (tolerance 0.01).
+func validateWeights(raw any, mode string, n int) error {
+	list, ok := raw.([]any)
+	if mode != "round_robin" || !ok || len(list) != n {
+		return errors.New("owner weights must match user_ids")
+	}
+	sum := 0.0
+	for _, v := range list {
+		f, ok := v.(float64)
+		if !ok || f <= 0 || math.Abs(f*100-math.Round(f*100)) > 1e-6 {
+			return errors.New("owner weights must be positive with at most 2 decimals")
+		}
+		sum += f
+	}
+	if math.Abs(sum-100) > 0.01 {
+		return errors.New("owner weights must sum to 100")
+	}
+	return nil
 }

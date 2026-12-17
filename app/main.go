@@ -67,6 +67,9 @@ func main() {
 
 	r.POST("/auth/login", handlers.Login(userRepo, tokens))
 	r.GET("/auth/me", requireAuth, handlers.Me(userRepo))
+	r.GET("/me/integrations/pipedrive", requireAuth, handlers.PipedriveConnection(integrationService))
+	r.PUT("/me/integrations/pipedrive", requireAuth, handlers.SavePipedriveConnection(integrationService))
+	r.DELETE("/me/integrations/pipedrive", requireAuth, handlers.DeletePipedriveConnection(integrationService))
 
 	if cfg.AllowSignup {
 		r.POST("/users", handlers.CreateUser(userRepo))

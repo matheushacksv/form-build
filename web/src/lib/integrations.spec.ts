@@ -5,7 +5,15 @@ import {
 	configMappings,
 	legacyToMappings,
 	moveItem,
+	cycleSummary,
+	equalWeights,
+	formatPercent,
+	nextAssignments,
 	nextOwnerName,
+	parsePercent,
+	validateWeights,
+	weightedCycle,
+	weightsTotal,
 	optionMismatch,
 	optionsHint,
 	ownerFromConfig,
@@ -162,5 +170,87 @@ describe('pipedrive mapping helpers', () => {
 		expect(nextOwnerName(2, users)).toBe('Ana');
 		expect(nextOwnerName(null, users)).toBe('');
 		expect(nextOwnerName(9, users)).toBe('');
+	});
+});
+
+describe('weighted distribution', () => {
+	it('matches the shared Go vectors', () => {
+		expect(weightedCycle([37.5, 37.5, 25], 3)).toEqual([0, 1, 2, 0, 1, 2, 0, 1]);
+		expect(weightedCycle([60, 40], 2)).toEqual([0, 1, 0, 1, 0]);
+		expect(weightedCycle([40, 40, 20], 3)).toEqual([0, 1, 2, 0, 1]);
+		expect(weightedCycle(undefined, 3)).toEqual([0, 1, 2]);
+	});
+	it('parses and formats percentages', () => {
+		expect(parsePercent('37,5')).toBe(37.5);
+		expect(parsePercent('37.5')).toBe(37.5);
+		expect(parsePercent('abc')).toBeNaN();
+		expect(parsePercent('')).toBeNaN();
+		expect(formatPercent(37.5)).toBe('37,5');
+	});
+	it('splits equally with the last absorbing rounding', () => {
+		expect(equalWeights(3)).toEqual([33.33, 33.33, 33.34]);
+		expect(equalWeights(2)).toEqual([50, 50]);
+		expect(weightsTotal(equalWeights(7))).toBe(100);
+	});
+	it('validates weights', () => {
+		expect(validateWeights([50, 50])).toBe('');
+		expect(validateWeights([50, 45])).toMatch(/100%/);
+		expect(validateWeights([100, 0])).not.toBe('');
+		expect(validateWeights([33.333, 66.667])).toMatch(/casas/);
+		expect(validateWeights([NaN, 100])).not.toBe('');
+	});
+	it('payload sends weights only in porcentagens mode', () => {
+		expect(ownerPayload({ mode: 'round_robin', user_ids: [1, 2] })).toEqual({
+			mode: 'round_robin',
+			user_ids: [1, 2]
+		});
+		expect(
+			ownerPayload({ mode: 'round_robin', user_ids: [1, 2], weights: [60, 40] }).weights
+		).toEqual([60, 40]);
+		expect(
+			ownerFromConfig({ owner: { mode: 'round_robin', user_ids: [1, 2], weights: [60, 40] } })
+				.weights
+		).toEqual([60, 40]);
+		expect(validateOwner({ mode: 'round_robin', user_ids: [1, 2], weights: [60, 30] })).not.toBe(
+			''
+		);
+	});
+	it('describes the cycle in words', () => {
+		const names = ['Ana', 'Bruno', 'Carla'];
+		const c = weightedCycle([37.5, 37.5, 25], 3);
+		expect(cycleSummary(c, names)).toBe(
+			'A cada 8 leads: Ana recebe 3, Bruno recebe 3, Carla recebe 2.'
+		);
+		expect(cycleSummary([0, 1], ['A', 'B'])).toBe(
+			'A cada 2 leads: A recebe 1 lead, B recebe 1 lead.'
+		);
+		expect(nextAssignments(c, names, 3, 0, 4)).toEqual(['Ana', 'Bruno', 'Carla', 'Ana']);
+		expect(nextAssignments(c, names, null, 2, 2)).toEqual(['Carla', 'Ana']);
+	});
+});
+
+describe('pipedrive account helpers', () => {
+	it('status text', async () => {
+		const { accountStatusText, tokenTail } = await import('./integrations.ts');
+		expect(accountStatusText({ company_name: 'Acme', user_name: 'Ana' })).toBe(
+			'Conectado a Acme como Ana'
+		);
+		expect(accountStatusText({ company_name: 'Acme', user_name: null })).toBe('Conectado a Acme');
+		expect(accountStatusText({ company_name: null, user_name: null })).toBe('Conectado');
+		expect(tokenTail('1234')).toBe('termina em 1234');
+		expect(tokenTail(null)).toBe('');
+	});
+	it('error mapping', async () => {
+		const { connectError, isNotConnectedError } = await import('./integrations.ts');
+		const { ApiError } = await import('./api.ts');
+		expect(connectError(new ApiError(400, 'invalid_token'))).toBe(
+			'Token inválido. Confira no Pipedrive e tente de novo.'
+		);
+		expect(connectError(new ApiError(502, 'bad_gateway'))).toBe(
+			'Não foi possível falar com o Pipedrive agora.'
+		);
+		expect(isNotConnectedError(new ApiError(409, 'pipedrive_not_connected'))).toBe(true);
+		expect(isNotConnectedError(new ApiError(409, 'other'))).toBe(false);
+		expect(isNotConnectedError(new Error('x'))).toBe(false);
 	});
 });

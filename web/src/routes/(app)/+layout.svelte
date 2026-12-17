@@ -39,6 +39,12 @@
 				</a>
 				<div class="flex items-center gap-3 text-sm">
 					{#if user}<span class="hidden text-[#b7c3b9] sm:inline">{user.name}</span>{/if}
+					<a
+						href={resolve('/(app)/settings')}
+						class="rounded-lg px-3 py-1.5 font-medium text-[#dee7e0] hover:text-brand-600"
+					>
+						Configurações
+					</a>
 					<button
 						onclick={() => auth.logout()}
 						class="rounded-lg border border-[#344337] px-3 py-1.5 font-medium text-[#dee7e0] hover:border-brand-600 hover:text-brand-600"

@@ -70,7 +70,30 @@ func OwnerConfig(cfg map[string]any) (string, []int64) {
 	return mode, ids
 }
 
-// NormalizeOwner stores owner.user_ids as int64 and drops them for mode none.
+// OwnerWeights returns owner.weights when it is a list matching the user ids, else nil (equal split).
+func OwnerWeights(cfg map[string]any) []float64 {
+	owner, _ := cfg["owner"].(map[string]any)
+	var out []float64
+	switch list := owner["weights"].(type) {
+	case []any:
+		for _, v := range list {
+			f, ok := v.(float64)
+			if !ok {
+				return nil
+			}
+			out = append(out, f)
+		}
+	case []float64:
+		out = list
+	}
+	_, ids := OwnerConfig(cfg)
+	if len(out) != len(ids) {
+		return nil
+	}
+	return out
+}
+
+// NormalizeOwner stores owner.user_ids as int64 and drops them (and weights) for mode none.
 func NormalizeOwner(cfg map[string]any) {
 	owner, ok := cfg["owner"].(map[string]any)
 	if !ok {
@@ -82,23 +105,86 @@ func NormalizeOwner(cfg map[string]any) {
 		return
 	}
 	owner["user_ids"] = ids
+	if mode != "round_robin" {
+		delete(owner, "weights")
+		return
+	}
+	if w := OwnerWeights(cfg); w != nil {
+		owner["weights"] = w
+	} else {
+		delete(owner, "weights")
+	}
 }
 
-// pickOwner is the round-robin choice: user_ids[cursor % len].
-func pickOwner(ids []int64, cursor int64) int64 {
+// weightedCycle is the smooth weighted round-robin schedule (nginx algorithm).
+// Weights are scaled by 100, rounded and divided by their GCD; the result has
+// one entry (an index into weights) per slot of the cycle. No weights (or
+// invalid ones) means an equal split of n users.
+func weightedCycle(weights []float64, n int) []int {
+	if n <= 0 {
+		return nil
+	}
+	shares := make([]int, n)
+	valid := len(weights) == n
+	g := 0
+	for i := range shares {
+		shares[i] = 1
+		if valid {
+			shares[i] = int(math.Round(weights[i] * 100))
+			if shares[i] <= 0 {
+				valid = false
+			}
+		}
+	}
+	if !valid {
+		for i := range shares {
+			shares[i] = 1
+		}
+	}
+	for _, v := range shares {
+		a, b := g, v
+		for b != 0 {
+			a, b = b, a%b
+		}
+		g = a
+	}
+	total := 0
+	for i := range shares {
+		shares[i] /= g
+		total += shares[i]
+	}
+	current := make([]int, n)
+	cycle := make([]int, 0, total)
+	for range total {
+		best := 0
+		for i := range current {
+			current[i] += shares[i]
+			if current[i] > current[best] {
+				best = i
+			}
+		}
+		current[best] -= total
+		cycle = append(cycle, best)
+	}
+	return cycle
+}
+
+// pickOwner is the round-robin choice: the cycle slot cursor % L of the weighted schedule.
+func pickOwner(ids []int64, weights []float64, cursor int64) int64 {
 	if len(ids) == 0 || cursor < 0 {
 		return 0
 	}
-	return ids[cursor%int64(len(ids))]
+	cycle := weightedCycle(weights, len(ids))
+	return ids[cycle[cursor%int64(len(cycle))]]
 }
 
-// nextOwner is who gets the next lead: user_ids[rr_cursor % len] for round_robin.
+// nextOwner is who gets the next lead for round_robin, following the weighted schedule.
 func nextOwner(cfg map[string]any, cursor int64) *int64 {
 	mode, ids := OwnerConfig(cfg)
 	if mode != "round_robin" || len(ids) == 0 {
 		return nil
 	}
-	id := pickOwner(ids, cursor)
+	id := pickOwner(ids, OwnerWeights(cfg), cursor)
 	return &id
 }
 
@@ -123,7 +209,7 @@ func (s *Service) assignOwner(ctx context.Context, tx pgx.Tx, d *Delivery) error
 		if err := tx.QueryRow(ctx, `UPDATE form_integrations SET rr_cursor = rr_cursor + 1 WHERE id=$1 RETURNING rr_cursor - 1`, d.IntegrationID).Scan(&cursor); err != nil {
 			return err
 		}
-		id = pickOwner(ids, cursor)
+		id = pickOwner(ids, OwnerWeights(cfg), cursor)
 	default:
 		return nil
 	}

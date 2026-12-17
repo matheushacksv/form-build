@@ -41,3 +41,27 @@ func TestIntegrationFieldIDsValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateWeights(t *testing.T) {
+	ok := []any{37.5, 37.5, 25.0}
+	if err := validateWeights(ok, "round_robin", 3); err != nil {
+		t.Fatal(err)
+	}
+	bad := []struct {
+		raw  any
+		mode string
+		n    int
+	}{
+		{ok, "single", 3},
+		{ok, "round_robin", 2},
+		{[]any{50.0, 49.0}, "round_robin", 2},
+		{[]any{100.0, 0.0}, "round_robin", 2},
+		{[]any{33.333, 66.667}, "round_robin", 2},
+		{[]any{"a", 50.0}, "round_robin", 2},
+	}
+	for i, b := range bad {
+		if validateWeights(b.raw, b.mode, b.n) == nil {
+			t.Errorf("case %d accepted", i)
+		}
+	}
+}

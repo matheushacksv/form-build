@@ -31,6 +31,7 @@ type Service struct {
 }
 type Delivery struct {
 	ID, IntegrationID, ResponseID, Kind string
+	OwnerUserID                         string
 	Attempts                            int
 	Config, Payload                     json.RawMessage
 	AssignedOwner                       *int64 // Pipedrive owner chosen on the first attempt; reused by retries
@@ -79,14 +80,14 @@ func (s *Service) ProcessOne(ctx context.Context) (bool, error) {
 	}
 	defer tx.Rollback(ctx)
 	var d Delivery
-	err = tx.QueryRow(ctx, `SELECT d.id::text,d.integration_id::text,r.id::text,i.kind,d.attempts,i.config,d.assigned_owner_id,
+	err = tx.QueryRow(ctx, `SELECT d.id::text,d.integration_id::text,r.id::text,i.kind,d.attempts,i.config,d.assigned_owner_id,f.owner_id::text,
 		jsonb_build_object('event','response.created','form',jsonb_build_object('id',f.id,'title',fv.title),'response',jsonb_build_object('id',r.id,'version',fv.version,'submitted_at',r.submitted_at,'answers',r.answers,'meta',r.meta,'fields',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',x->>'id','label',x->>'label','type',x->>'type','value',CASE
 			WHEN x->>'type'='single_choice' THEN coalesce((SELECT o->'label' FROM jsonb_array_elements(x->'options') o WHERE o->>'value'=r.answers->>(x->>'id') LIMIT 1),r.answers->(x->>'id'))
 			WHEN x->>'type'='multiple_choice' AND jsonb_typeof(r.answers->(x->>'id'))='array' THEN (SELECT jsonb_agg(coalesce((SELECT o->'label' FROM jsonb_array_elements(x->'options') o WHERE o->>'value'=a LIMIT 1),to_jsonb(a))) FROM jsonb_array_elements_text(r.answers->(x->>'id')) a)
 			ELSE r.answers->(x->>'id') END) ORDER BY ord),'[]'::jsonb) -- fields[].value carries option labels for choice questions; answers keep the raw option values.
 		FROM jsonb_array_elements(fv.fields) WITH ORDINALITY AS field(x,ord) WHERE x->>'type' <> 'page')))
 		FROM integration_deliveries d JOIN form_integrations i ON i.id=d.integration_id JOIN responses r ON r.id=d.response_id JOIN form_versions fv ON fv.id=r.version_id JOIN forms f ON f.id=fv.form_id
-		WHERE d.status='pending' AND d.response_id IS NOT NULL AND d.next_attempt_at<=now() ORDER BY d.next_attempt_at,d.created_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED`).Scan(&d.ID, &d.IntegrationID, &d.ResponseID, &d.Kind, &d.Attempts, &d.Config, &d.AssignedOwner, &d.Payload)
+		WHERE d.status='pending' AND d.response_id IS NOT NULL AND d.next_attempt_at<=now() ORDER BY d.next_attempt_at,d.created_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED`).Scan(&d.ID, &d.IntegrationID, &d.ResponseID, &d.Kind, &d.Attempts, &d.Config, &d.AssignedOwner, &d.OwnerUserID, &d.Payload)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, nil
@@ -103,6 +104,21 @@ func (s *Service) ProcessOne(ctx context.Context) (bool, error) {
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return false, err
+	}
+	if d.Kind == "pipedrive" {
+		token, tokenErr := s.PipedriveToken(ctx, d.OwnerUserID)
+		if tokenErr != nil && !errors.Is(tokenErr, pgx.ErrNoRows) {
+			return true, tokenErr
+		}
+		if token == "" {
+			deliverErr := "Pipedrive não conectado. Conecte em Configurações."
+			_, err = s.Pool.Exec(ctx, `UPDATE integration_deliveries SET status='failed',last_error=$2,last_status=NULL,next_attempt_at=now(),updated_at=now() WHERE id=$1`, d.ID, deliverErr)
+			return true, err
+		}
+		var cfg map[string]any
+		_ = json.Unmarshal(d.Config, &cfg)
+		cfg["api_token"] = token
+		d.Config, _ = json.Marshal(cfg)
 	}
 	status, deliverErr := s.Deliver(ctx, d)
 	state, errorText := deliveryOutcome(d.Attempts, deliverErr)
@@ -184,6 +200,10 @@ func (s *Service) Deliver(ctx context.Context, d Delivery) (int, error) {
 		return s.do(req)
 	}
 	if d.Kind == "pipedrive" {
+		token, _ := cfg["api_token"].(string)
+		if token == "" {
+			return 0, permanentError{errors.New("Pipedrive não conectado. Conecte em Configurações.")}
+		}
 		var owner int64
 		if d.AssignedOwner != nil {
 			owner = *d.AssignedOwner
@@ -235,6 +255,18 @@ func (s *Service) pipedrive(ctx context.Context, token, method, path string, bod
 		return resp.StatusCode, nil, fmt.Errorf("Pipedrive rejected request")
 	}
 	return resp.StatusCode, result, nil
+}
+
+// ValidatePipedriveToken checks a token and returns the account metadata.
+func (s *Service) ValidatePipedriveToken(ctx context.Context, token string) (int, string, string, error) {
+	status, result, err := s.pipedrive(ctx, token, http.MethodGet, "../v1/users/me", nil)
+	if err != nil {
+		return status, "", "", err
+	}
+	data, _ := result["data"].(map[string]any)
+	company, _ := data["company_name"].(string)
+	name, _ := data["name"].(string)
+	return status, company, name, nil
 }
 
 type permanentError struct{ error }

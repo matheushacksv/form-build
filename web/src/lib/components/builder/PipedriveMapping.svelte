@@ -6,7 +6,14 @@
 		STANDARD_TARGETS,
 		mappableQuestions,
 		moveItem,
+		cycleSummary,
+		equalWeights,
+		formatPercent,
+		nextAssignments,
 		nextOwnerName,
+		parsePercent,
+		weightedCycle,
+		weightsTotal,
 		optionMismatch,
 		optionsHint,
 		targetField,
@@ -31,7 +38,8 @@
 		users,
 		fieldsError,
 		usersError,
-		nextUserId
+		nextUserId,
+		nextPosition = null
 	}: {
 		fields: Field[];
 		mappings: Mapping[];
@@ -41,6 +49,7 @@
 		fieldsError: string;
 		usersError: string;
 		nextUserId: unknown;
+		nextPosition?: number | null;
 	} = $props();
 
 	const input = 'w-full rounded-lg border-gray-300 text-sm';
@@ -70,7 +79,77 @@
 		mappings.push({ field_id: '', target: '' });
 	}
 	function setMode(mode: OwnerMode) {
-		owner = { mode, user_ids: mode === 'single' ? owner.user_ids.slice(0, 1) : owner.user_ids };
+		owner = {
+			mode,
+			user_ids: mode === 'single' ? owner.user_ids.slice(0, 1) : owner.user_ids,
+			...(mode === 'round_robin' && owner.weights ? { weights: owner.weights } : {})
+		};
+	}
+
+	const COLORS = [
+		'#2563eb',
+		'#16a34a',
+		'#d97706',
+		'#9333ea',
+		'#dc2626',
+		'#0891b2',
+		'#db2777',
+		'#65a30d'
+	];
+	const weighted = $derived(owner.mode === 'round_robin' && !!owner.weights);
+	const names = $derived(owner.user_ids.map(userName));
+	const cycle = $derived(
+		weightedCycle(owner.weights, owner.user_ids.length) // equal split without weights
+	);
+	const shares = $derived.by(() => {
+		const n = owner.user_ids.length;
+		const w = owner.weights;
+		const valid = w && w.length === n && w.every((x) => Number.isFinite(x) && x > 0);
+		return owner.user_ids.map((_, i) => (valid ? w[i] : 100 / n));
+	});
+	const total = $derived(weightsTotal(owner.weights ?? []));
+	const missing = $derived(Math.round((100 - total) * 100) / 100);
+	const totalOk = $derived(Math.abs(missing) <= 0.01);
+	const ready = $derived(owner.user_ids.length >= 2 && (!weighted || totalOk));
+	const upcoming = $derived(
+		ready
+			? nextAssignments(
+					cycle,
+					names,
+					nextPosition,
+					owner.user_ids.indexOf(typeof nextUserId === 'number' ? nextUserId : -1),
+					Math.min(cycle.length, 8)
+				)
+			: []
+	);
+	// What the user is typing per user id; falls back to the stored number.
+	let texts = $state<Record<number, string>>({});
+
+	function setIds(ids: number[]) {
+		texts = {};
+		owner = { ...owner, user_ids: ids, ...(weighted ? { weights: equalWeights(ids.length) } : {}) };
+	}
+	function move(i: number, delta: number) {
+		const ids = moveItem(owner.user_ids, i, delta);
+		const w = owner.weights ? moveItem(owner.weights, i, delta) : undefined;
+		owner = { ...owner, user_ids: ids, ...(w ? { weights: w } : {}) };
+	}
+	function setDistribution(w: boolean) {
+		texts = {};
+		const { weights: _drop, ...rest } = owner;
+		void _drop;
+		owner = w ? { ...rest, weights: equalWeights(owner.user_ids.length) } : rest;
+	}
+	function fillEqual() {
+		texts = {};
+		owner = { ...owner, weights: equalWeights(owner.user_ids.length) };
+	}
+	function typePercent(i: number, id: number, text: string) {
+		texts[id] = text;
+		const w = [...(owner.weights ?? [])];
+		const v = parsePercent(text);
+		w[i] = Number.isFinite(v) ? v : 0;
+		owner = { ...owner, weights: w };
 	}
 </script>
 
@@ -208,8 +287,7 @@
 									<input
 										type="checkbox"
 										checked={owner.user_ids.includes(u.id)}
-										onchange={() =>
-											(owner = { ...owner, user_ids: toggleUser(owner.user_ids, u.id) })}
+										onchange={() => setIds(toggleUser(owner.user_ids, u.id))}
 									/>
 									{u.name}
 								</label>
@@ -226,14 +304,30 @@
 							{#each owner.user_ids as id, i (id)}
 								<li class="flex items-center gap-2">
 									<span class="w-5 text-gray-500">{i + 1}.</span>
+									{#if weighted}
+										<span
+											class="size-2.5 shrink-0 rounded-full"
+											style:background={COLORS[i % COLORS.length]}
+										></span>
+									{/if}
 									<span class="min-w-0 flex-1 truncate">{userName(id)}</span>
+									{#if weighted}
+										<input
+											type="text"
+											inputmode="decimal"
+											class="w-16 rounded-md border-gray-300 px-2 py-1 text-right text-sm"
+											aria-label="Porcentagem de {userName(id)}"
+											value={texts[id] ?? formatPercent(owner.weights?.[i] ?? 0)}
+											oninput={(e) => typePercent(i, id, e.currentTarget.value)}
+										/>
+										<span class="text-gray-500">%</span>
+									{/if}
 									<button
 										type="button"
 										class={btnSmall}
 										aria-label="Subir"
 										disabled={i === 0}
-										onclick={() =>
-											(owner = { ...owner, user_ids: moveItem(owner.user_ids, i, -1) })}
+										onclick={() => move(i, -1)}
 									>
 										↑
 									</button>
@@ -242,7 +336,7 @@
 										class={btnSmall}
 										aria-label="Descer"
 										disabled={i === owner.user_ids.length - 1}
-										onclick={() => (owner = { ...owner, user_ids: moveItem(owner.user_ids, i, 1) })}
+										onclick={() => move(i, 1)}
 									>
 										↓
 									</button>
@@ -252,11 +346,69 @@
 					{/if}
 				</div>
 			</div>
+			{#if owner.user_ids.length >= 2}
+				<fieldset class="mt-4">
+					<legend class="text-sm font-medium">Como dividir os leads?</legend>
+					<div class="mt-1 flex flex-wrap gap-2 text-sm">
+						{#each [{ w: false, t: 'Dividir igualmente' }, { w: true, t: 'Definir porcentagens' }] as d (d.t)}
+							<label
+								class="cursor-pointer rounded-lg border px-3 py-1.5 {weighted === d.w
+									? 'border-brand-600 bg-brand-50 ring-1 ring-brand-600'
+									: 'border-gray-200 hover:bg-gray-50'}"
+							>
+								<input
+									type="radio"
+									class="sr-only"
+									name="owner-distribution"
+									checked={weighted === d.w}
+									onchange={() => setDistribution(d.w)}
+								/>
+								{d.t}
+							</label>
+						{/each}
+					</div>
+				</fieldset>
+				{#if weighted}
+					<div class="mt-3 flex flex-wrap items-center gap-3 text-sm">
+						<button type="button" class={btnSmall} onclick={fillEqual}>Igualar porcentagens</button>
+						{#if totalOk}
+							<span class="font-medium text-green-700">Total: {formatPercent(total)}% ✓</span>
+						{:else}
+							<span class="font-medium text-amber-700">
+								Total: {formatPercent(total)}% — {missing > 0 ? 'faltam' : 'passou'}
+								{formatPercent(Math.abs(missing))}%
+							</span>
+						{/if}
+					</div>
+				{/if}
+				{#if ready}
+					<div
+						class="mt-3 flex h-3 w-full overflow-hidden rounded-full bg-gray-100"
+						role="img"
+						aria-label="Proporção de leads por usuário"
+					>
+						{#each shares as sh, i (i)}
+							<div style:width="{sh}%" style:background={COLORS[i % COLORS.length]}></div>
+						{/each}
+					</div>
+					<ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-700">
+						{#each names as n, i (i)}
+							<li class="flex items-center gap-1.5">
+								<span class="size-2.5 rounded-full" style:background={COLORS[i % COLORS.length]}
+								></span>
+								{n} — {formatPercent(Math.round(shares[i] * 100) / 100)}%
+							</li>
+						{/each}
+					</ul>
+					<p class="mt-2 text-sm font-medium">{cycleSummary(cycle, names)}</p>
+					<p class="mt-1 text-sm text-gray-700">Próximos leads: {upcoming.join(' → ')} → …</p>
+				{/if}
+			{/if}
 			{#if next}
-				<p class="mt-3 text-sm font-medium">Próximo da fila: {next}</p>
+				<p class="mt-2 text-sm font-medium">Próximo da fila: {next}</p>
 			{/if}
 			<p class="mt-1 text-xs text-gray-500">
-				Cada novo lead vai para o próximo usuário da lista, em ordem.
+				Cada novo lead vai para o próximo usuário da fila, na ordem mostrada.
 			</p>
 		{/if}
 		{#if ownerError}

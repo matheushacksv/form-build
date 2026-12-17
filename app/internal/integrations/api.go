@@ -28,15 +28,16 @@ type Record struct {
 }
 type PublicRecord struct {
 	Record
-	APITokenSet   bool   `json:"api_token_set,omitempty"`
-	APITokenLast4 string `json:"api_token_last4,omitempty"`
+	AccountConnected bool `json:"account_connected"`
 	// OwnerNextUserID is who gets the next lead when the owner mode is round_robin.
 	OwnerNextUserID *int64 `json:"owner_next_user_id"`
-	cursor          int64
+	// OwnerNextPosition is the queue position (rr_cursor) of the next lead, for round_robin.
+	OwnerNextPosition *int64 `json:"owner_next_position"`
+	cursor            int64
 }
 
 func (s *Service) List(ctx context.Context, formID string) ([]PublicRecord, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT id::text,form_id::text,kind,enabled,config,created_at::text,updated_at::text,rr_cursor FROM form_integrations WHERE form_id=$1 ORDER BY created_at`, formID)
+	rows, err := s.Pool.Query(ctx, `SELECT i.id::text,i.form_id::text,i.kind,i.enabled,i.config,i.created_at::text,i.updated_at::text,i.rr_cursor,EXISTS(SELECT 1 FROM forms f JOIN user_integrations ui ON ui.user_id=f.owner_id AND ui.kind='pipedrive' WHERE f.id=i.form_id) FROM form_integrations i WHERE i.form_id=$1 ORDER BY i.created_at`, formID)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +45,7 @@ func (s *Service) List(ctx context.Context, formID string) ([]PublicRecord, erro
 	out := []PublicRecord{}
 	for rows.Next() {
 		var x PublicRecord
-		if err := rows.Scan(&x.ID, &x.FormID, &x.Kind, &x.Enabled, &x.Config, &x.CreatedAt, &x.UpdatedAt, &x.cursor); err != nil {
+		if err := rows.Scan(&x.ID, &x.FormID, &x.Kind, &x.Enabled, &x.Config, &x.CreatedAt, &x.UpdatedAt, &x.cursor, &x.AccountConnected); err != nil {
 			return nil, err
 		}
 		x.scrub()
@@ -58,16 +59,12 @@ func (x *PublicRecord) scrub() {
 	}
 	var c map[string]any
 	_ = json.Unmarshal(x.Config, &c)
-	if t, ok := c["api_token"].(string); ok && t != "" {
-		x.APITokenSet = true
-		if len(t) > 4 {
-			x.APITokenLast4 = t[len(t)-4:]
-		} else {
-			x.APITokenLast4 = t
-		}
-	}
 	delete(c, "api_token")
 	x.OwnerNextUserID = nextOwner(c, x.cursor)
+	if x.OwnerNextUserID != nil {
+		pos := x.cursor
+		x.OwnerNextPosition = &pos
+	}
 	x.Config, _ = json.Marshal(c)
 }
 func (s *Service) Save(ctx context.Context, formID, id, kind string, enabled bool, raw json.RawMessage) (PublicRecord, error) {
@@ -77,7 +74,7 @@ func (s *Service) Save(ctx context.Context, formID, id, kind string, enabled boo
 	if id == "" {
 		err = s.Pool.QueryRow(ctx, `INSERT INTO form_integrations(form_id,kind,enabled,config) VALUES($1,$2,$3,$4) RETURNING id::text,form_id::text,kind,enabled,config,created_at::text,updated_at::text,rr_cursor`, formID, kind, enabled, raw).Scan(&x.ID, &x.FormID, &x.Kind, &x.Enabled, &x.Config, &x.CreatedAt, &x.UpdatedAt, &cursor)
 	} else {
-		err = s.Pool.QueryRow(ctx, `UPDATE form_integrations SET enabled=$4,config=CASE WHEN kind='pipedrive' AND coalesce($5::jsonb->>'api_token','')='' THEN jsonb_set($5::jsonb,'{api_token}',to_jsonb(config->>'api_token')) ELSE $5::jsonb END,updated_at=now() WHERE form_id=$1 AND id=$2 AND kind=$3 RETURNING id::text,form_id::text,kind,enabled,config,created_at::text,updated_at::text,rr_cursor`, formID, id, kind, enabled, raw).Scan(&x.ID, &x.FormID, &x.Kind, &x.Enabled, &x.Config, &x.CreatedAt, &x.UpdatedAt, &cursor)
+		err = s.Pool.QueryRow(ctx, `UPDATE form_integrations SET enabled=$4,config=$5,updated_at=now() WHERE form_id=$1 AND id=$2 AND kind=$3 RETURNING id::text,form_id::text,kind,enabled,config,created_at::text,updated_at::text,rr_cursor`, formID, id, kind, enabled, raw).Scan(&x.ID, &x.FormID, &x.Kind, &x.Enabled, &x.Config, &x.CreatedAt, &x.UpdatedAt, &cursor)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PublicRecord{}, pgx.ErrNoRows
@@ -86,6 +83,9 @@ func (s *Service) Save(ctx context.Context, formID, id, kind string, enabled boo
 		return PublicRecord{}, err
 	}
 	out := PublicRecord{Record: x, cursor: cursor}
+	if kind == "pipedrive" {
+		_ = s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM forms f JOIN user_integrations ui ON ui.user_id=f.owner_id AND ui.kind='pipedrive' WHERE f.id=$1)`, formID).Scan(&out.AccountConnected)
+	}
 	out.scrub()
 	return out, nil
 }
@@ -102,6 +102,58 @@ func (s *Service) StoredToken(ctx context.Context, id string) (string, error) {
 	return token, err
 }
 
+// PipedriveConnection exposes account connection metadata without its token.
+type PipedriveConnection struct {
+	Connected   bool    `json:"connected"`
+	TokenLast4  *string `json:"token_last4"`
+	CompanyName *string `json:"company_name"`
+	UserName    *string `json:"user_name"`
+	UpdatedAt   *string `json:"updated_at"`
+}
+
+func (s *Service) PipedriveConnection(ctx context.Context, userID string) (PipedriveConnection, error) {
+	var token, updated string
+	// company_name/name are absent for tokens moved from forms by the migration.
+	var company, name *string
+	err := s.Pool.QueryRow(ctx, `SELECT coalesce(config->>'api_token',''),nullif(config->>'company_name',''),nullif(config->>'name',''),updated_at::text FROM user_integrations WHERE user_id=$1 AND kind='pipedrive'`, userID).Scan(&token, &company, &name, &updated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PipedriveConnection{Connected: false}, nil
+	}
+	if err != nil {
+		return PipedriveConnection{}, err
+	}
+	last4 := token
+	if len(last4) > 4 {
+		last4 = last4[len(last4)-4:]
+	}
+	return PipedriveConnection{Connected: true, TokenLast4: &last4, CompanyName: company, UserName: name, UpdatedAt: &updated}, nil
+}
+
+func (s *Service) PipedriveToken(ctx context.Context, userID string) (string, error) {
+	var token string
+	err := s.Pool.QueryRow(ctx, `SELECT config->>'api_token' FROM user_integrations WHERE user_id=$1 AND kind='pipedrive'`, userID).Scan(&token)
+	return token, err
+}
+
+func (s *Service) FormOwnerPipedriveToken(ctx context.Context, formID string) string {
+	var token string
+	err := s.Pool.QueryRow(ctx, `SELECT ui.config->>'api_token' FROM forms f JOIN user_integrations ui ON ui.user_id=f.owner_id AND ui.kind='pipedrive' WHERE f.id=$1`, formID).Scan(&token)
+	if err != nil {
+		return ""
+	}
+	return token
+}
+
+func (s *Service) SavePipedriveConnection(ctx context.Context, userID, token, company, name string) error {
+	_, err := s.Pool.Exec(ctx, `INSERT INTO user_integrations(user_id,kind,config) VALUES($1,'pipedrive',jsonb_build_object('api_token',$2::text,'company_name',$3::text,'name',$4::text)) ON CONFLICT(user_id,kind) DO UPDATE SET config=EXCLUDED.config,updated_at=now()`, userID, token, company, name)
+	return err
+}
+
+func (s *Service) DeletePipedriveConnection(ctx context.Context, userID string) error {
+	_, err := s.Pool.Exec(ctx, `DELETE FROM user_integrations WHERE user_id=$1 AND kind='pipedrive'`, userID)
+	return err
+}
+
 // TestIntegration sends a sample lead. It never advances the round-robin queue:
 // it uses the owner who is next without incrementing. The warning is non-empty
 // when the delivery worked but skipped something.
@@ -109,7 +161,8 @@ func (s *Service) TestIntegration(ctx context.Context, id string) (int, string, 
 	var kind string
 	var cfg json.RawMessage
 	var cursor int64
-	if err := s.Pool.QueryRow(ctx, `SELECT kind,config,rr_cursor FROM form_integrations WHERE id=$1`, id).Scan(&kind, &cfg, &cursor); err != nil {
+	var ownerID string
+	if err := s.Pool.QueryRow(ctx, `SELECT i.kind,i.config,i.rr_cursor,f.owner_id::text FROM form_integrations i JOIN forms f ON f.id=i.form_id WHERE i.id=$1`, id).Scan(&kind, &cfg, &cursor, &ownerID); err != nil {
 		return 0, "", err
 	}
 	var c map[string]any
@@ -118,6 +171,11 @@ func (s *Service) TestIntegration(ctx context.Context, id string) (int, string, 
 		status, err := s.Test(ctx, PublicRecord{Record: Record{Kind: kind, Config: cfg}})
 		return status, "", err
 	}
+	token, err := s.PipedriveToken(ctx, ownerID)
+	if err != nil || token == "" {
+		return 0, "", permanentError{errors.New("Pipedrive não conectado. Conecte em Configurações.")}
+	}
+	c["api_token"] = token
 	var owner int64
 	if mode, ids := OwnerConfig(c); mode == "single" && len(ids) > 0 {
 		owner = ids[0]

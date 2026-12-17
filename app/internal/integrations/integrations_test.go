@@ -101,8 +101,8 @@ func TestPipedriveFindOrCreateDealAndNote(t *testing.T) {
 func TestPublicRecordScrubsPipedriveToken(t *testing.T) {
 	x := PublicRecord{Record: Record{Kind: "pipedrive", Config: json.RawMessage(`{"api_token":"secret-token-1234","pipeline_id":2}`)}}
 	x.scrub()
-	if !x.APITokenSet || x.APITokenLast4 != "1234" {
-		t.Fatalf("token metadata: %#v", x)
+	if x.AccountConnected {
+		t.Fatalf("connection should default false: %#v", x)
 	}
 	var config map[string]any
 	if err := json.Unmarshal(x.Config, &config); err != nil {
@@ -110,6 +110,39 @@ func TestPublicRecordScrubsPipedriveToken(t *testing.T) {
 	}
 	if _, ok := config["api_token"]; ok {
 		t.Fatal("token leaked in config")
+	}
+}
+
+func TestValidatePipedriveToken(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		status  int
+		body    string
+		wantErr bool
+	}{
+		{"valid", http.StatusOK, `{"success":true,"data":{"company_name":"Acme","name":"Ana"}}`, false},
+		{"invalid", http.StatusUnauthorized, `{"success":false}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/v1/users/me" || r.Header.Get("x-api-token") != "secret-token" {
+					t.Errorf("unexpected request %s token=%q", r.URL.Path, r.Header.Get("x-api-token"))
+				}
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			svc := New(nil)
+			svc.PipedriveBase = server.URL
+			svc.Client = server.Client()
+			_, company, name, err := svc.ValidatePipedriveToken(context.Background(), "secret-token")
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("error %v", err)
+			}
+			if !tc.wantErr && (company != "Acme" || name != "Ana") {
+				t.Fatalf("metadata %q %q", company, name)
+			}
+		})
 	}
 }
 

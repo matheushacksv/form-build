@@ -69,7 +69,7 @@ func TestPickOwnerRoundRobinSequence(t *testing.T) {
 	ids := []int64{10, 20, 30}
 	var got []int64
 	for cursor := int64(0); cursor < 4; cursor++ { // three leads plus the wrap-around
-		got = append(got, pickOwner(ids, cursor))
+		got = append(got, pickOwner(ids, nil, cursor))
 	}
 	if !reflect.DeepEqual(got, []int64{10, 20, 30, 10}) {
 		t.Fatalf("sequence %v", got)
@@ -351,5 +351,34 @@ func TestAssignOwnerRoundRobinStableAcrossRetries(t *testing.T) {
 	_ = tx.QueryRow(ctx, `SELECT rr_cursor FROM form_integrations WHERE id='i1'`).Scan(&cursor)
 	if cursor != 4 {
 		t.Fatalf("cursor %d", cursor)
+	}
+}
+
+func TestWeightedCycleVectors(t *testing.T) {
+	cases := []struct {
+		w    []float64
+		n    int
+		want []int
+	}{
+		{[]float64{37.5, 37.5, 25}, 3, []int{0, 1, 2, 0, 1, 2, 0, 1}},
+		{[]float64{60, 40}, 2, []int{0, 1, 0, 1, 0}},
+		{[]float64{40, 40, 20}, 3, []int{0, 1, 2, 0, 1}},
+		{nil, 3, []int{0, 1, 2}},
+	}
+	for _, tc := range cases {
+		if got := weightedCycle(tc.w, tc.n); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%v: got %v want %v", tc.w, got, tc.want)
+		}
+	}
+}
+
+func TestPickOwnerWeighted(t *testing.T) {
+	cfg := map[string]any{"owner": map[string]any{"mode": "round_robin", "user_ids": []any{float64(10), float64(20)}, "weights": []any{60.0, 40.0}}}
+	var got []int64
+	for c := int64(0); c < 6; c++ {
+		got = append(got, *nextOwner(cfg, c))
+	}
+	if !reflect.DeepEqual(got, []int64{10, 20, 10, 20, 10, 10}) {
+		t.Fatalf("got %v", got)
 	}
 }
