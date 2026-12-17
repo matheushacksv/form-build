@@ -501,8 +501,6 @@
 			users={pdUsers}
 			{fieldsError}
 			{usersError}
-			nextUserId={pipedrive?.owner_next_user_id}
-			nextPosition={pipedrive?.owner_next_position}
 		/>
 		<label class="mt-6 block text-sm font-medium">
 			Título do negócio

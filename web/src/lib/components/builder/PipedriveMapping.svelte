@@ -9,8 +9,6 @@
 		cycleSummary,
 		equalWeights,
 		formatPercent,
-		nextAssignments,
-		nextOwnerName,
 		parsePercent,
 		weightedCycle,
 		weightsTotal,
@@ -37,9 +35,7 @@
 		pdFields,
 		users,
 		fieldsError,
-		usersError,
-		nextUserId,
-		nextPosition = null
+		usersError
 	}: {
 		fields: Field[];
 		mappings: Mapping[];
@@ -48,8 +44,6 @@
 		users: PdUser[];
 		fieldsError: string;
 		usersError: string;
-		nextUserId: unknown;
-		nextPosition?: number | null;
 	} = $props();
 
 	const input = 'w-full rounded-lg border-gray-300 text-sm';
@@ -73,7 +67,6 @@
 		}
 	];
 	const userName = (id: number) => users.find((u) => u.id === id)?.name ?? `Usuário ${id}`;
-	const next = $derived(nextOwnerName(nextUserId, users));
 
 	function add() {
 		mappings.push({ field_id: '', target: '' });
@@ -111,17 +104,6 @@
 	const missing = $derived(Math.round((100 - total) * 100) / 100);
 	const totalOk = $derived(Math.abs(missing) <= 0.01);
 	const ready = $derived(owner.user_ids.length >= 2 && (!weighted || totalOk));
-	const upcoming = $derived(
-		ready
-			? nextAssignments(
-					cycle,
-					names,
-					nextPosition,
-					owner.user_ids.indexOf(typeof nextUserId === 'number' ? nextUserId : -1),
-					Math.min(cycle.length, 8)
-				)
-			: []
-	);
 	// What the user is typing per user id; falls back to the stored number.
 	let texts = $state<Record<number, string>>({});
 
@@ -401,15 +383,8 @@
 						{/each}
 					</ul>
 					<p class="mt-2 text-sm font-medium">{cycleSummary(cycle, names)}</p>
-					<p class="mt-1 text-sm text-gray-700">Próximos leads: {upcoming.join(' → ')} → …</p>
 				{/if}
 			{/if}
-			{#if next}
-				<p class="mt-2 text-sm font-medium">Próximo da fila: {next}</p>
-			{/if}
-			<p class="mt-1 text-xs text-gray-500">
-				Cada novo lead vai para o próximo usuário da fila, na ordem mostrada.
-			</p>
 		{/if}
 		{#if ownerError}
 			<p class="mt-2 text-sm text-red-700">{ownerError}</p>
