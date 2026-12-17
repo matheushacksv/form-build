@@ -38,6 +38,10 @@ export interface Settings {
 	back_label?: string;
 	submit_label?: string;
 	hide_progress?: boolean;
+	/** Trust badge under the submit button; shown unless hidden. */
+	hide_trust_badge?: boolean;
+	/** Replaces the default trust sentence (max 160). */
+	trust_text?: string;
 }
 
 /** Copy without empty strings and false flags, so unchanged settings stay '{}'. */
@@ -49,6 +53,9 @@ function compact<T extends object>(o: T): T {
 	}
 	return out as T;
 }
+
+/** Default trust badge sentence under the submit button. */
+export const TRUST_TEXT = 'Seus dados estão seguros e protegidos pela LGPD.';
 
 // API payload builders. Workers may add type-specific rules.
 export const cleanTheme = (t: Theme): Theme => compact(t);

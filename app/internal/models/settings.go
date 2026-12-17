@@ -9,6 +9,10 @@ type Settings struct {
 	BackLabel    string `json:"back_label,omitempty"`
 	SubmitLabel  string `json:"submit_label,omitempty"`
 	HideProgress bool   `json:"hide_progress,omitempty"`
+	// Trust badge under the submit button ("Seus dados estão seguros…"): shown
+	// unless HideTrustBadge; TrustText replaces the default sentence.
+	HideTrustBadge bool   `json:"hide_trust_badge,omitempty"`
+	TrustText      string `json:"trust_text,omitempty"`
 }
 
 // ValidateSettings returns problems as "settings.<field>: <message>".
@@ -21,6 +25,9 @@ func ValidateSettings(s Settings) []string {
 		if len([]rune(item.value)) > 40 {
 			problems = append(problems, "settings."+item.field+": must be at most 40 characters")
 		}
+	}
+	if len([]rune(s.TrustText)) > 160 {
+		problems = append(problems, "settings.trust_text: must be at most 160 characters")
 	}
 	return problems
 }

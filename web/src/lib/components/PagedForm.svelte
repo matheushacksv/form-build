@@ -3,7 +3,7 @@
 	import type { ThemeTransition } from '#lib/design.ts';
 	import { prefersReducedMotion, stepIn } from '#lib/transitions.ts';
 	import { visibleFieldIds, visiblePages, type Answers } from '#lib/conditions.ts';
-	import type { Settings } from '#lib/design.ts';
+	import { TRUST_TEXT, type Settings } from '#lib/design.ts';
 	import type { Field } from '#lib/forms.ts';
 	import { clientErrors } from '#lib/responses.ts';
 	import { buildSteps } from '#lib/steps.ts';
@@ -54,6 +54,7 @@
 	let nextLabel = $derived(settings.next_label?.trim() || 'Próximo');
 	let backLabel = $derived(settings.back_label?.trim() || 'Voltar');
 	let submitLabel = $derived(settings.submit_label?.trim() || 'Enviar');
+	let trustText = $derived(settings.trust_text?.trim() || TRUST_TEXT);
 
 	let currentKey = $state<string | null>(null);
 	let index = $derived(
@@ -257,6 +258,11 @@
 					{submitting ? 'Enviando…' : submitLabel}
 					<FbIcon name="arrow-right" />
 				</button>
+				{#if !settings.hide_trust_badge}
+					<p class="text-center text-xs text-balance text-(--fb-subtle)">
+						<FbIcon name="lock" class="mr-1 inline size-3.5 align-[-0.2em]" />{trustText}
+					</p>
+				{/if}
 			{:else}
 				<p class="text-center text-sm text-(--fb-subtle)">Fim do formulário</p>
 			{/if}

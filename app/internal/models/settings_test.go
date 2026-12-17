@@ -25,3 +25,13 @@ func TestValidateSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateSettingsTrustText(t *testing.T) {
+	if got := ValidateSettings(Settings{TrustText: strings.Repeat("é", 160)}); len(got) != 0 {
+		t.Fatalf("160 chars should pass, got %v", got)
+	}
+	got := ValidateSettings(Settings{TrustText: strings.Repeat("é", 161)})
+	if len(got) != 1 || got[0] != "settings.trust_text: must be at most 160 characters" {
+		t.Fatalf("got %v", got)
+	}
+}

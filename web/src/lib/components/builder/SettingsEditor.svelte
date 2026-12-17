@@ -1,11 +1,12 @@
 <script lang="ts">
-	import type { Settings } from '#lib/design.ts';
+	import { TRUST_TEXT, type Settings } from '#lib/design.ts';
 
 	const labels: Record<string, string> = {
 		layout: 'Formato de navegação inválido.',
 		next_label: 'Use no máximo 40 caracteres.',
 		back_label: 'Use no máximo 40 caracteres.',
-		submit_label: 'Use no máximo 40 caracteres.'
+		submit_label: 'Use no máximo 40 caracteres.',
+		trust_text: 'Use no máximo 160 caracteres.'
 	};
 	let {
 		settings = $bindable(),
@@ -64,8 +65,33 @@
 		</label>
 	</div>
 	<label class="mt-4 flex items-center gap-2 text-sm text-gray-700">
-		<input type="checkbox" bind:checked={settings.hide_progress} class="rounded border-gray-300" />
+		<input
+			type="checkbox"
+			checked={!settings.hide_progress}
+			onchange={(e) => (settings.hide_progress = !e.currentTarget.checked)}
+			class="rounded border-gray-300"
+		/>
 		Mostrar barra de progresso
 	</label>
+	<label class="mt-3 flex items-center gap-2 text-sm text-gray-700">
+		<input
+			type="checkbox"
+			checked={!settings.hide_trust_badge}
+			onchange={(e) => (settings.hide_trust_badge = !e.currentTarget.checked)}
+			class="rounded border-gray-300"
+		/>
+		Mostrar selo de segurança abaixo do botão de enviar
+	</label>
+	{#if !settings.hide_trust_badge}
+		<label class="mt-2 block text-sm text-gray-700">
+			Texto do selo
+			<input
+				bind:value={settings.trust_text}
+				maxlength="160"
+				placeholder={TRUST_TEXT}
+				class="mt-1 w-full rounded-lg border-gray-300"
+			/>
+		</label>
+	{/if}
 	{#each problems as p (p)}<p class="mt-1 text-sm text-red-600">{translated(p)}</p>{/each}
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { inputHints } from '#lib/autofill.ts';
 	import type { Answers } from '#lib/conditions.ts';
 	import type { Field } from '#lib/forms.ts';
 	import FbIcon from './FbIcon.svelte';
@@ -104,11 +105,14 @@
 				{/if}
 
 				{#if f.type === 'short_text' || f.type === 'email'}
+					{@const hints = inputHints(f)}
 					<input
 						id={inputId}
 						type={f.type === 'email' ? 'email' : 'text'}
-						inputmode={f.type === 'email' ? 'email' : undefined}
-						autocapitalize={f.type === 'email' ? 'off' : undefined}
+						inputmode={hints.inputmode}
+						autocomplete={hints.autocomplete}
+						autocapitalize={hints.autocapitalize}
+						spellcheck={hints.spellcheck}
 						{disabled}
 						placeholder={f.placeholder}
 						maxlength={f.max_length}
