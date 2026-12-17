@@ -10,6 +10,9 @@
 	import FormPreview from '#lib/components/builder/FormPreview.svelte';
 	import PageEditor from '#lib/components/builder/PageEditor.svelte';
 	import EndingEditor from '#lib/components/builder/EndingEditor.svelte';
+	import ConditionEditor from '#lib/components/builder/ConditionEditor.svelte';
+	import EndingFields from '#lib/components/builder/EndingFields.svelte';
+	import FlowPanel from '#lib/components/builder/FlowPanel.svelte';
 	import FlowMap from '#lib/components/builder/FlowMap.svelte';
 	import FunnelTab from '#lib/components/builder/FunnelTab.svelte';
 	import ResponsesTab from '#lib/components/builder/ResponsesTab.svelte';
@@ -30,9 +33,21 @@
 		cleanEnding,
 		cleanEndingVariants,
 		splitEndingProblems,
+		variantEndingErrors,
 		type Ending,
 		type EndingVariant
 	} from '#lib/ending.ts';
+	import {
+		deletePage,
+		endPathHere,
+		insertPage,
+		movePage,
+		pageRanges,
+		pageUsage,
+		splitPath,
+		type FlowPoint
+	} from '#lib/flow-edit.ts';
+	import { WELCOME_NODE, endingNodeId, pageNodeId } from '#lib/flow.ts';
 	import {
 		FIELD_TYPES,
 		STATUS_LABEL,
@@ -47,6 +62,7 @@
 		uniqueId,
 		type EditorField,
 		type FieldType,
+		type Field,
 		type Form
 	} from '#lib/forms.ts';
 
@@ -61,8 +77,35 @@
 	let theme = $state<Theme>({});
 	let welcome = $state<Welcome>({});
 	let settings = $state<Settings>({});
-	// Left column: questions or design (theme, welcome, navigation).
-	let section = $state<'questions' | 'design' | 'map'>('questions');
+	// Map (default, editable flow), list of questions, or design (theme, welcome, navigation).
+	type View = 'map' | 'list' | 'design';
+	const VIEW_KEY = 'form-builder:view';
+	function loadView(): View {
+		try {
+			const v = localStorage.getItem(VIEW_KEY);
+			if (v === 'map' || v === 'list' || v === 'design') return v;
+		} catch {
+			// no storage (private mode): use the default
+		}
+		return 'map';
+	}
+	let view = $state<View>(loadView());
+	function setView(next: View) {
+		view = next;
+		panel = null;
+		try {
+			localStorage.setItem(VIEW_KEY, next);
+		} catch {
+			// not remembered
+		}
+	}
+	// Side panel of the map: the thing being edited.
+	type Panel =
+		| { kind: 'welcome' }
+		| { kind: 'page'; key: string }
+		| { kind: 'ending'; index: number }
+		| { kind: 'preview' };
+	let panel = $state<Panel | null>(null);
 	// Open card: a field's _key, ENDING_KEY for the confirmation screen, or null.
 	const ENDING_KEY = 'ending';
 
@@ -257,6 +300,9 @@
 		for (const f of fields) {
 			for (const r of f.condition?.rules ?? []) if (r.field === prev) r.field = nextId;
 		}
+		for (const v of endings) {
+			for (const r of v.condition?.rules ?? []) if (r.field === prev) r.field = nextId;
+		}
 	}
 
 	function onLabelInput(field: EditorField) {
@@ -290,22 +336,28 @@
 			?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 	}
 
-	/** Opens the node clicked on the flow map in the editor. */
-	async function openFlowNode(nodeId: string) {
-		if (nodeId === 'welcome') {
-			section = 'design';
-			return;
+	/** Opens the node clicked on the flow map in the side panel. */
+	function openFlowNode(nodeId: string) {
+		if (nodeId === WELCOME_NODE) panel = { kind: 'welcome' };
+		else if (nodeId.startsWith('ending:')) {
+			const n = nodeId.slice('ending:'.length);
+			panel = { kind: 'ending', index: n === 'default' ? -1 : Number(n) };
+		} else {
+			// The implicit first page has no marker (key '').
+			const id = nodeId.slice('page:'.length);
+			panel = { kind: 'page', key: fields.find((f) => isPage(f) && f.id === id)?._key ?? '' };
+			// A page with a single question opens with it ready to edit.
+			const range = pageRanges(fields).find((r) => r.key === id);
+			const questions = range ? fields.slice(range.start, range.end).filter((f) => !isPage(f)) : [];
+			if (questions.length === 1) expandedKey = questions[0]._key;
 		}
-		section = 'questions';
-		await tick();
-		if (nodeId.startsWith('ending:')) return void toggleEnding(true);
-		const key = nodeId.slice('page:'.length);
-		// The implicit first page has no marker: open its first question.
-		const target = key ? fields.find((f) => f.id === key) : fields.find((f) => !isPage(f));
-		if (target) void expand(target._key);
 	}
 
-	function addField(type: FieldType) {
+	function closePanel() {
+		panel = null;
+	}
+
+	function addField(type: FieldType, at = fields.length) {
 		const label = 'Nova pergunta';
 		const field = toEditorField(
 			{
@@ -317,7 +369,7 @@
 			},
 			true
 		);
-		fields.push(field);
+		fields.splice(at, 0, field);
 		void expand(field._key);
 	}
 
@@ -373,12 +425,202 @@
 		fields.splice(i, 1);
 	}
 
+	// ---------- map edits ----------
+
+	let panelInfo = $derived.by(() => {
+		const p = panel;
+		if (!p) return null;
+		if (p.kind === 'welcome')
+			return {
+				id: 'welcome',
+				title: 'Boas-vindas',
+				subtitle: 'Primeira tela, antes das perguntas'
+			};
+		if (p.kind === 'preview') return { id: 'preview', title: 'Pré-visualização', subtitle: '' };
+		if (p.kind === 'ending') {
+			if (p.index < 0)
+				return {
+					id: 'ending:default',
+					title: 'Tela final padrão',
+					subtitle: 'Para quem não combina com nenhuma condição'
+				};
+			const v = endings[p.index];
+			if (!v) return null;
+			return {
+				id: `ending:${p.index}`,
+				title: 'Tela final condicional',
+				subtitle: conditionSummary(v.condition, cleanFields)
+			};
+		}
+		const ranges = pageRanges(fields);
+		const i = ranges.findIndex((r) => (p.key === '' ? !r.marker : r.marker?._key === p.key));
+		if (i < 0) return null;
+		return {
+			id: `page:${p.key}`,
+			title: `Etapa ${i + 1}`,
+			subtitle: ranges[i].marker?.label ?? ''
+		};
+	});
+	/** Map node of the open panel, to highlight it. */
+	let panelNode = $derived.by(() => {
+		const p = panel;
+		if (!p || !panelInfo) return null;
+		if (p.kind === 'welcome') return WELCOME_NODE;
+		if (p.kind === 'ending') return endingNodeId(p.index);
+		if (p.kind === 'page')
+			return pageNodeId(fields.find((f) => f._key === p.key && isPage(f))?.id ?? '');
+		return null;
+	});
+
+	/** Plain copy of the fields for the pure edit operations. */
+	const snapFields = () => $state.snapshot(fields);
+	const snapEndings = () => $state.snapshot(endings);
+	/** Keeps editor fields as they are and wraps the ones the operations created. */
+	const adopt = (list: Field[]): EditorField[] =>
+		list.map((f) => ('_key' in f ? (f as EditorField) : toEditorField(f, true)));
+
+	async function showNode(nodeId: string) {
+		await tick();
+		const el = document.getElementById(`node-${nodeId}`);
+		el?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+		return el;
+	}
+
+	function addStage(point: FlowPoint) {
+		const r = insertPage(snapFields(), point);
+		fields = adopt(r.fields);
+		const marker = fields.find((f) => f.id === r.pageKey);
+		panel = { kind: 'page', key: marker?._key ?? '' };
+		expandedKey = fields.find((f) => f.id === r.questionId)?._key ?? null;
+		toast.success('Etapa adicionada.');
+		void showNode(pageNodeId(r.pageKey));
+	}
+
+	async function splitStage(point: FlowPoint, questionId: string, values: string[]) {
+		const r = splitPath(snapFields(), point, questionId, values);
+		if (!r.ok) {
+			toast.error(r.error);
+			return;
+		}
+		fields = adopt(r.fields);
+		toast.success(r.pageKeys.length === 1 ? 'Caminho criado.' : 'Caminhos criados.');
+		(await showNode(pageNodeId(r.pageKeys[0])))?.focus({ preventScroll: true });
+	}
+
+	async function endStage(point: FlowPoint) {
+		// At the end of the flow, "the end" is the default confirmation screen.
+		if (!point.condition) return openFlowNode(endingNodeId(-1));
+		const r = endPathHere(snapFields(), snapEndings(), point);
+		if (!r.ok) {
+			await confirmDialog({
+				title: 'Não foi possível encerrar aqui',
+				message: r.error,
+				confirmLabel: 'Entendi',
+				cancelLabel: 'Fechar'
+			});
+			return;
+		}
+		if (r.changedPages.length) {
+			const who = conditionSummary(point.condition, cleanFields);
+			const ok = await confirmDialog({
+				title: 'Encerrar este caminho aqui?',
+				message: `Quem estiver em "${who}" termina aqui e não vê as etapas seguintes (${r.changedPages.join(', ')}). Para isso, essas etapas passam a ter uma condição que exclui esse caminho.`,
+				confirmLabel: 'Encerrar aqui'
+			});
+			if (!ok) return;
+		}
+		fields = adopt(r.fields);
+		endings = r.endings;
+		panel = { kind: 'ending', index: 0 };
+		toast.success('Tela final criada para este caminho.');
+	}
+
+	function moveStage(key: string, dir: -1 | 1) {
+		const before = snapFields();
+		const after = movePage(before, key, dir, snapEndings());
+		if (after === before) return;
+		fields = adopt(after);
+		if (panel?.kind === 'page' && panel.key === '') panel = null;
+		toast.success(dir === -1 ? 'Etapa movida para cima.' : 'Etapa movida para baixo.');
+		if (key) void showNode(pageNodeId(key));
+	}
+
+	async function deleteStage(key: string) {
+		const ranges = pageRanges(fields);
+		const range = ranges.find((r) => r.key === key);
+		if (!range) return;
+		const questions = fields.slice(range.start, range.end).filter((f) => !isPage(f)).length;
+		const name = range.marker?.label.trim() || `Etapa ${ranges.indexOf(range) + 1}`;
+		const usage = pageUsage(snapFields(), snapEndings(), key);
+		const used = usage.fields + usage.endings;
+		const lines = [
+			questions
+				? `${questions === 1 ? 'A pergunta desta etapa também será excluída' : `As ${questions} perguntas desta etapa também serão excluídas`}.`
+				: '',
+			used
+				? 'Há condições (de etapas, perguntas ou telas finais) que usam respostas desta etapa; essas regras também serão removidas.'
+				: ''
+		].filter(Boolean);
+		const ok = await confirmDialog({
+			title: `Excluir "${name}"?`,
+			message: lines.join(' ') || undefined,
+			confirmLabel: 'Excluir etapa',
+			danger: true
+		});
+		if (!ok) return;
+		const r = deletePage(snapFields(), snapEndings(), key);
+		fields = adopt(r.fields);
+		endings = r.endings;
+		panel = null;
+		toast.success('Etapa excluída.');
+	}
+
+	/** Moves a question inside its page (between `lo` and `hi` in the flat list). */
+	function moveInPage(i: number, delta: -1 | 1, lo: number, hi: number) {
+		const j = i + delta;
+		if (j < lo || j >= hi) return;
+		move(i, delta);
+	}
+
+	async function removeVariant(i: number) {
+		const ok = await confirmDialog({
+			title: 'Remover esta tela final?',
+			message: 'Quem chegava a ela passa a ver a tela padrão.',
+			confirmLabel: 'Remover',
+			danger: true
+		});
+		if (!ok) return;
+		endings.splice(i, 1);
+		panel = null;
+		toast.success('Tela final removida.');
+	}
+
 	function showFirstProblem() {
 		const first = [...problems.byField.keys()].sort((a, b) => a - b)[0];
 		tab = 'edit';
-		if (first !== undefined && fields[first]) void expand(fields[first]._key);
-		else if (endingSplit.ending.length || variantProblems.length) void toggleEnding(true);
-		else if (designProblemCount) section = 'design';
+		if (view === 'map') {
+			if (first !== undefined && fields[first]) openFieldOnMap(first);
+			else if (endingSplit.ending.length) openFlowNode(endingNodeId(-1));
+			else if (variantProblems.length)
+				openFlowNode(endingNodeId(Number(/^endings\[(\d+)\]/.exec(variantProblems[0])?.[1] ?? 0)));
+			else if (welcomeProblems.length) openFlowNode(WELCOME_NODE);
+			else if (designProblemCount) setView('design');
+			return;
+		}
+		if (first !== undefined && fields[first]) {
+			view = 'list';
+			void expand(fields[first]._key);
+		} else if (endingSplit.ending.length || variantProblems.length) {
+			view = 'list';
+			void toggleEnding(true);
+		} else if (designProblemCount) view = 'design';
+	}
+
+	/** Opens the page panel that holds field `i` and expands the field. */
+	function openFieldOnMap(i: number) {
+		const range = pageRanges(fields).find((r) => i >= r.start && i < r.end);
+		panel = { kind: 'page', key: range?.marker?._key ?? '' };
+		if (!isPage(fields[i])) void expand(fields[i]._key);
 	}
 
 	// ---------- publish / close ----------
@@ -599,52 +841,217 @@
 		{:else if tab === 'funnel'}
 			<FunnelTab {form} />
 		{:else}
-			<!-- Small screens switch between editor and preview; wide screens show both. -->
-			<div class="mb-4 flex rounded-lg bg-gray-100 p-0.5 text-sm lg:hidden" role="tablist">
-				<button
-					role="tab"
-					aria-selected={tab === 'edit'}
-					onclick={() => (tab = 'edit')}
-					class="flex-1 rounded-md px-3 py-1 {tab === 'edit'
-						? 'bg-white shadow-sm'
-						: 'text-gray-600'}"
-				>
-					Perguntas
-				</button>
-				<button
-					role="tab"
-					aria-selected={tab === 'preview'}
-					onclick={() => (tab = 'preview')}
-					class="flex-1 rounded-md px-3 py-1 {tab === 'preview'
-						? 'bg-white shadow-sm'
-						: 'text-gray-600'}"
-				>
-					Pré-visualizar
-				</button>
-			</div>
+			<!-- Small screens switch between editor and preview (map view has its own preview button). -->
+			{#if view !== 'map'}
+				<div class="mb-4 flex rounded-lg bg-gray-100 p-0.5 text-sm lg:hidden" role="tablist">
+					<button
+						role="tab"
+						aria-selected={tab === 'edit'}
+						onclick={() => (tab = 'edit')}
+						class="flex-1 rounded-md px-3 py-1 {tab === 'edit'
+							? 'bg-white shadow-sm'
+							: 'text-gray-600'}"
+					>
+						Perguntas
+					</button>
+					<button
+						role="tab"
+						aria-selected={tab === 'preview'}
+						onclick={() => (tab = 'preview')}
+						class="flex-1 rounded-md px-3 py-1 {tab === 'preview'
+							? 'bg-white shadow-sm'
+							: 'text-gray-600'}"
+					>
+						Pré-visualizar
+					</button>
+				</div>
+			{/if}
+
+			{#snippet titleCard()}
+				<div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+					<input
+						type="text"
+						bind:value={title}
+						maxlength="200"
+						placeholder="Título do formulário"
+						class="w-full border-0 border-b border-transparent px-0 text-xl font-semibold focus:border-brand-500 focus:ring-0"
+						aria-label="Título do formulário"
+					/>
+					<textarea
+						bind:value={description}
+						maxlength="2000"
+						rows="2"
+						placeholder="Descrição (opcional)"
+						class="mt-2 w-full resize-y rounded-lg border-gray-200 text-sm focus:border-brand-500 focus:ring-brand-500"
+						aria-label="Descrição do formulário"></textarea>
+					{#each formProblems as p, i (i)}
+						<p class="mt-1 text-sm text-red-600">{p}</p>
+					{/each}
+				</div>
+			{/snippet}
+
+			{#snippet panelBody()}
+				{#if panel?.kind === 'welcome'}
+					<WelcomeEditor
+						bind:welcome
+						problems={welcomeProblems}
+						onpreview={() => (previewScreen = 'welcome')}
+					/>
+				{:else if panel?.kind === 'preview'}
+					<FormPreview form={previewForm} bind:screen={previewScreen} />
+				{:else if panel?.kind === 'ending'}
+					{@const idx = panel.index}
+					{#if idx < 0}
+						<div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+							<EndingFields bind:ending fields={cleanFields} errors={endingSplit.ending} />
+						</div>
+					{:else if endings[idx]}
+						<div class="space-y-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+							<ConditionEditor
+								bind:condition={endings[idx].condition}
+								candidates={cleanFields.filter((f) => !isPage(f))}
+								label="Mostrar esta tela quando…"
+							/>
+							<EndingFields
+								bind:ending={endings[idx].ending}
+								fields={cleanFields}
+								errors={variantEndingErrors(variantProblems, idx)}
+							/>
+							<div class="flex justify-end border-t border-gray-100 pt-3">
+								<button
+									type="button"
+									class="rounded px-2 py-1 text-sm text-red-600 hover:bg-red-50"
+									onclick={() => void removeVariant(idx)}
+								>
+									Remover esta tela final
+								</button>
+							</div>
+						</div>
+					{/if}
+				{:else if panel?.kind === 'page'}
+					{@const pageKey = panel.key}
+					{@const ranges = pageRanges(fields)}
+					{@const ri = ranges.findIndex((r) =>
+						pageKey === '' ? !r.marker : r.marker?._key === pageKey
+					)}
+					{#if ri >= 0}
+						{@const range = ranges[ri]}
+						{@const first = range.marker ? range.start + 1 : range.start}
+						{@const idxs = Array.from({ length: range.end - first }, (_, k) => first + k)}
+						{#if range.marker}
+							<PageEditor
+								embedded
+								bind:field={fields[range.start]}
+								pageNumber={ri + 1}
+								index={range.start}
+								total={fields.length}
+								candidates={candidatesFor(range.start)}
+								errors={problems.byField.get(range.start)}
+								expanded={true}
+								conditionText={conditionSummary(fields[range.start].condition, cleanFields)}
+								ontoggle={() => {}}
+								onlabelinput={() => onLabelInput(fields[range.start])}
+								onmove={() => {}}
+								onremove={() => void deleteStage(range.key)}
+							/>
+						{:else}
+							<div
+								class="flex items-center justify-between gap-2 rounded-xl border-2 border-brand-200 bg-brand-50/60 p-3"
+							>
+								<p class="text-sm text-gray-700">Primeira etapa: todos passam por ela.</p>
+								<button
+									type="button"
+									class="rounded px-2 py-1 text-sm text-red-600 hover:bg-red-50"
+									onclick={() => void deleteStage(range.key)}
+								>
+									Excluir etapa
+								</button>
+							</div>
+						{/if}
+
+						<h3 class="px-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">
+							Perguntas desta etapa
+						</h3>
+						{#if idxs.length === 0}
+							<p
+								class="rounded-xl border border-dashed border-gray-300 p-4 text-center text-sm text-gray-500"
+							>
+								Esta etapa ainda não tem perguntas. Escolha um tipo abaixo.
+							</p>
+						{/if}
+						{#each idxs as gi, k (fields[gi]._key)}
+							<FieldEditor
+								bind:field={fields[gi]}
+								index={k}
+								number={numbers[gi]}
+								total={idxs.length}
+								candidates={candidatesFor(gi)}
+								errors={problems.byField.get(gi)}
+								expanded={expandedKey === fields[gi]._key}
+								conditionText={conditionSummary(fields[gi].condition, cleanFields)}
+								ontoggle={() =>
+									(expandedKey = expandedKey === fields[gi]._key ? null : fields[gi]._key)}
+								onlabelinput={() => onLabelInput(fields[gi])}
+								onidchange={(id: string) => onIdChange(fields[gi], id)}
+								onmove={(d: -1 | 1) => moveInPage(gi, d, first, range.end)}
+								onduplicate={() => duplicate(gi)}
+								onremove={() => void remove(gi)}
+							/>
+						{/each}
+						<div class="rounded-xl border border-dashed border-gray-300 bg-white p-3">
+							<p class="mb-2 text-sm font-medium text-gray-700">Adicionar pergunta nesta etapa</p>
+							<div class="flex flex-wrap gap-2">
+								{#each FIELD_TYPES as t (t.type)}
+									<button
+										type="button"
+										onclick={() => addField(t.type, range.end)}
+										class="rounded-lg border border-gray-300 px-2.5 py-1 text-sm hover:border-brand-400 hover:bg-brand-50"
+									>
+										{t.label}
+									</button>
+								{/each}
+							</div>
+						</div>
+					{/if}
+				{/if}
+			{/snippet}
 
 			<div
-				class="gap-6 {section === 'map'
-					? ''
+				class="gap-6 {view === 'map'
+					? panel
+						? 'lg:grid lg:grid-cols-[minmax(0,1fr)_26rem]'
+						: ''
 					: 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]'}"
 			>
-				<div class="space-y-3 {tab === 'preview' ? 'hidden lg:block' : ''}">
+				<div
+					class="min-w-0 space-y-3 {tab === 'preview' && view !== 'map' ? 'hidden lg:block' : ''}"
+				>
 					<div class="flex rounded-lg bg-gray-100 p-0.5 text-sm" role="tablist">
 						<button
 							role="tab"
-							aria-selected={section === 'questions'}
-							onclick={() => (section = 'questions')}
-							class="flex-1 rounded-md px-3 py-1 {section === 'questions'
+							aria-selected={view === 'map'}
+							onclick={() => setView('map')}
+							class="flex-1 rounded-md px-3 py-1 {view === 'map'
 								? 'bg-white shadow-sm'
 								: 'text-gray-600'}"
 						>
-							Perguntas
+							Mapa
 						</button>
 						<button
 							role="tab"
-							aria-selected={section === 'design'}
-							onclick={() => (section = 'design')}
-							class="flex-1 rounded-md px-3 py-1 {section === 'design'
+							aria-selected={view === 'list'}
+							onclick={() => setView('list')}
+							class="flex-1 rounded-md px-3 py-1 {view === 'list'
+								? 'bg-white shadow-sm'
+								: 'text-gray-600'}"
+						>
+							Lista
+						</button>
+						<button
+							role="tab"
+							aria-selected={view === 'design'}
+							onclick={() => setView('design')}
+							class="flex-1 rounded-md px-3 py-1 {view === 'design'
 								? 'bg-white shadow-sm'
 								: 'text-gray-600'}"
 						>
@@ -652,19 +1059,10 @@
 									({designProblemCount})
 								</span>{/if}
 						</button>
-						<button
-							role="tab"
-							aria-selected={section === 'map'}
-							onclick={() => (section = 'map')}
-							class="flex-1 rounded-md px-3 py-1 {section === 'map'
-								? 'bg-white shadow-sm'
-								: 'text-gray-600'}"
-						>
-							Mapa
-						</button>
 					</div>
 
-					{#if section === 'map'}
+					{#if view === 'map'}
+						{@render titleCard()}
 						<FlowMap
 							fields={cleanFields}
 							ending={previewForm.ending}
@@ -672,9 +1070,20 @@
 							welcomeEnabled={!!welcome.enabled}
 							welcomeTitle={welcome.title}
 							onePerScreen={settings.layout === 'one_per_screen'}
-							onopen={(id: string) => void openFlowNode(id)}
+							selected={panelNode}
+							onopen={openFlowNode}
+							onaddpage={(point: FlowPoint) => addStage(point)}
+							onsplit={(point: FlowPoint, q: string, values: string[]) =>
+								void splitStage(point, q, values)}
+							onend={(point: FlowPoint) => void endStage(point)}
+							onmove={(key: string, dir: -1 | 1) => moveStage(key, dir)}
+							ondelete={(key: string) => void deleteStage(key)}
+							onpreview={() => {
+								previewScreen = 'form';
+								panel = { kind: 'preview' };
+							}}
 						/>
-					{:else if section === 'design'}
+					{:else if view === 'design'}
 						<ThemeEditor bind:theme problems={themeProblems} />
 						<WelcomeEditor
 							bind:welcome
@@ -683,26 +1092,7 @@
 						/>
 						<SettingsEditor bind:settings problems={settingsProblems} />
 					{:else}
-						<div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-							<input
-								type="text"
-								bind:value={title}
-								maxlength="200"
-								placeholder="Título do formulário"
-								class="w-full border-0 border-b border-transparent px-0 text-xl font-semibold focus:border-brand-500 focus:ring-0"
-								aria-label="Título do formulário"
-							/>
-							<textarea
-								bind:value={description}
-								maxlength="2000"
-								rows="2"
-								placeholder="Descrição (opcional)"
-								class="mt-2 w-full resize-y rounded-lg border-gray-200 text-sm focus:border-brand-500 focus:ring-brand-500"
-								aria-label="Descrição do formulário"></textarea>
-							{#each formProblems as p, i (i)}
-								<p class="mt-1 text-sm text-red-600">{p}</p>
-							{/each}
-						</div>
+						{@render titleCard()}
 
 						{#if fields.length === 0}
 							<p
@@ -791,16 +1181,26 @@
 					{/if}
 				</div>
 
-				<aside class={section === 'map' ? 'hidden' : tab === 'edit' ? 'hidden lg:block' : ''}>
-					<div class="lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
-						<p
-							class="mb-2 hidden text-xs font-medium tracking-wide text-gray-400 uppercase lg:block"
-						>
-							Pré-visualização
-						</p>
-						<FormPreview form={previewForm} bind:screen={previewScreen} />
-					</div>
-				</aside>
+				{#if view === 'map'}
+					{#if panelInfo}
+						{#key panelInfo.id}
+							<FlowPanel title={panelInfo.title} subtitle={panelInfo.subtitle} onclose={closePanel}>
+								{@render panelBody()}
+							</FlowPanel>
+						{/key}
+					{/if}
+				{:else}
+					<aside class={tab === 'edit' ? 'hidden lg:block' : ''}>
+						<div class="lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
+							<p
+								class="mb-2 hidden text-xs font-medium tracking-wide text-gray-400 uppercase lg:block"
+							>
+								Pré-visualização
+							</p>
+							<FormPreview form={previewForm} bind:screen={previewScreen} />
+						</div>
+					</aside>
+				{/if}
 			</div>
 		{/if}
 	</main>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Ending, EndingVariant } from '#lib/ending.ts';
+	import { variantEndingErrors, type Ending, type EndingVariant } from '#lib/ending.ts';
 	import { conditionSummary, type Field } from '#lib/forms.ts';
 	import ConditionEditor from './ConditionEditor.svelte';
 	import EndingFields from './EndingFields.svelte';
@@ -23,46 +23,7 @@
 	} = $props();
 	let candidates = $derived(fields.filter((field) => field.type !== 'page'));
 	let openVariants = $state(new Set<number>());
-	function variantErrors(index: number): string[] {
-		return variantProblems
-			.filter((problem) => problem.startsWith(`endings[${index}].`))
-			.map((problem) => {
-				const match = /^endings\[\d+\]\.(?:ending\.)?([^:]+): (.*)$/.exec(problem);
-				if (!match) return problem;
-				const [, path, message] = match;
-				if (path.startsWith('condition')) {
-					if (message === 'at least one rule is required')
-						return 'Adicione ao menos uma regra à condição.';
-					if (message.includes('a page, not a question'))
-						return 'Escolha uma pergunta, não uma etapa.';
-					if (message.includes('defined before this one')) return 'A pergunta da regra não existe.';
-					if (message.includes('not supported for'))
-						return 'O operador não combina com o tipo da pergunta.';
-					if (message.includes('option values')) return 'Escolha uma opção válida da pergunta.';
-					if (message.includes('non-empty string')) return 'Informe um texto para a regra.';
-					if (message.includes('must be a number')) return 'Informe um número para a regra.';
-					if (message.includes('date string')) return 'Informe uma data válida para a regra.';
-					if (message.includes('must be true or false')) return 'Escolha marcada ou desmarcada.';
-					if (message.includes('must be omitted')) return 'Remova o valor desta regra.';
-					if (message.includes('must be "all" or "any"')) return 'Escolha como combinar as regras.';
-					if (message.includes('at most')) return 'A condição excede o limite de regras.';
-					return 'Revise a condição desta tela.';
-				}
-				return (
-					(
-						{
-							redirect_url: 'Informe um endereço completo para o redirecionamento.',
-							button_url: 'Link do botão inválido.',
-							button: 'Preencha o texto e o link do botão ou deixe ambos vazios.',
-							image_url: 'Imagem inválida.',
-							video_url: 'Link do vídeo inválido.',
-							title: 'O título da tela final é longo demais.',
-							message: 'A mensagem da tela final é longa demais.'
-						} as Record<string, string>
-					)[path] ?? `${path}: ${message}`
-				);
-			});
-	}
+	const variantErrors = (index: number) => variantEndingErrors(variantProblems, index);
 	function move(index: number, delta: -1 | 1) {
 		const next = index + delta;
 		if (next < 0 || next >= endings.length) return;
