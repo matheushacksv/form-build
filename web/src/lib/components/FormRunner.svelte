@@ -3,6 +3,8 @@
 	import { pickEnding } from '#lib/ending.ts';
 	import { pipeEnding, pipeFields } from '#lib/pipe.ts';
 	import type { RunnerForm, Stage } from '#lib/runner.ts';
+	import { themeTransition } from '#lib/theme.ts';
+	import { prefersReducedMotion, stepIn } from '#lib/transitions.ts';
 	import EndingScreen from './EndingScreen.svelte';
 	import PagedForm from './PagedForm.svelte';
 	import ThemeFrame from './ThemeFrame.svelte';
@@ -34,6 +36,9 @@
 		onrestart?: () => void;
 	} = $props();
 
+	let transition = $derived(themeTransition(form.theme));
+	const reduceMotion = prefersReducedMotion();
+
 	// After "Começar" the first question gets focus, so typing and Enter work right away.
 	let started = $state(false);
 
@@ -60,37 +65,48 @@
 {/snippet}
 
 <ThemeFrame theme={form.theme} {preview}>
-	{#if stage === 'welcome'}
-		<WelcomeScreen
-			welcome={form.welcome}
-			formTitle={form.title || 'Sem título'}
-			onstart={() => {
-				started = true;
-				stage = 'form';
-			}}
-		/>
-	{:else if stage === 'ending'}
-		<EndingScreen {ending} formTitle={form.title || 'Sem título'} {preview} onanother={onrestart} />
-	{:else}
-		{#if generalError}
-			<p
-				role="alert"
-				class="mb-6 rounded-(--fb-radius) border border-(--fb-error-line) bg-(--fb-error-soft) px-4 py-3 text-sm text-(--fb-error)"
-			>
-				{generalError}
-			</p>
-		{/if}
+	<!-- Welcome, form and ending screens enter with the theme transition too. -->
+	{#key `${stage}|${transition}`}
+		<div in:stepIn={{ kind: transition, reduce: reduceMotion }}>
+			{#if stage === 'welcome'}
+				<WelcomeScreen
+					welcome={form.welcome}
+					formTitle={form.title || 'Sem título'}
+					onstart={() => {
+						started = true;
+						stage = 'form';
+					}}
+				/>
+			{:else if stage === 'ending'}
+				<EndingScreen
+					{ending}
+					formTitle={form.title || 'Sem título'}
+					{preview}
+					onanother={onrestart}
+				/>
+			{:else}
+				{#if generalError}
+					<p
+						role="alert"
+						class="mb-6 rounded-(--fb-radius) border border-(--fb-error-line) bg-(--fb-error-soft) px-4 py-3 text-sm text-(--fb-error)"
+					>
+						{generalError}
+					</p>
+				{/if}
 
-		<PagedForm
-			{intro}
-			autofocus={started}
-			{fields}
-			settings={form.settings}
-			bind:answers
-			{errors}
-			disabled={submitting}
-			{submitting}
-			{onsubmit}
-		/>
-	{/if}
+				<PagedForm
+					{intro}
+					{transition}
+					autofocus={started}
+					{fields}
+					settings={form.settings}
+					bind:answers
+					{errors}
+					disabled={submitting}
+					{submitting}
+					{onsubmit}
+				/>
+			{/if}
+		</div>
+	{/key}
 </ThemeFrame>

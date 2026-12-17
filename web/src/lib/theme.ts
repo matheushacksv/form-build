@@ -1,12 +1,24 @@
 // Look of the public form: fonts, radius presets and the CSS variables
 // (see routes/layout.css). Mirrors app/internal/models/theme.go.
 
-import type { Theme, ThemeMode } from './design.ts';
+import type { Theme, ThemeMode, ThemeTransition } from './design.ts';
 
 export const MODES: { id: ThemeMode; label: string }[] = [
 	{ id: 'dark', label: 'Escuro' },
 	{ id: 'light', label: 'Claro' }
 ];
+
+export const TRANSITIONS: { id: ThemeTransition; label: string }[] = [
+	{ id: 'up', label: 'Subir' },
+	{ id: 'side', label: 'Deslizar para o lado' },
+	{ id: 'fade', label: 'Esmaecer' },
+	{ id: 'zoom', label: 'Zoom' },
+	{ id: 'none', label: 'Nenhuma' }
+];
+
+/** Transition with the default applied. */
+export const themeTransition = (theme: Theme): ThemeTransition =>
+	TRANSITIONS.some((t) => t.id === theme.transition) ? theme.transition! : 'up';
 
 /** Mode with the default applied. */
 export const themeMode = (theme: Theme): ThemeMode => (theme.mode === 'light' ? 'light' : 'dark');
@@ -139,6 +151,15 @@ export function themeStyle(theme: Theme): string {
 		);
 	}
 	if (isHexColor(theme.background_color)) out.push(`--fb-bg:${theme.background_color}`);
+	if (isHexColor(theme.text_color)) {
+		// Descriptions, hints and placeholders are the same color, faded.
+		const c = theme.text_color;
+		out.push(
+			`--fb-text:${c}`,
+			`--fb-muted:color-mix(in srgb,${c} 72%,transparent)`,
+			`--fb-subtle:color-mix(in srgb,${c} 52%,transparent)`
+		);
+	}
 	const radius = findRadius(theme.radius);
 	if (radius) out.push(`--fb-radius:${radius.radius}`, `--fb-card-radius:${radius.card}`);
 	const font = findFont(theme.font);
@@ -155,6 +176,8 @@ const PROBLEM_TEXT: Record<string, string> = {
 	'theme.primary_color': 'Cor principal inválida: use o formato #RRGGBB.',
 	'theme.background_color': 'Cor de fundo inválida: use o formato #RRGGBB.',
 	'theme.mode': 'Estilo inválido.',
+	'theme.text_color': 'Cor do texto inválida: use o formato #RRGGBB.',
+	'theme.transition': 'Transição inválida.',
 	'theme.font': 'Fonte inválida.',
 	'theme.radius': 'Arredondamento inválido.',
 	'theme.logo_url': 'Logo inválido: envie um arquivo ou use um endereço completo (https://).',

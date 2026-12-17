@@ -15,6 +15,10 @@ var ThemeRadii = []string{"none", "small", "medium", "large"}
 // ThemeModes are the accepted Theme.Mode values; empty means "dark".
 var ThemeModes = []string{"dark", "light"}
 
+// ThemeTransitions are the accepted Theme.Transition values (step and screen changes);
+// empty means "up". Keep in sync with TRANSITIONS in web/src/lib/theme.ts.
+var ThemeTransitions = []string{"up", "side", "fade", "zoom", "none"}
+
 const (
 	maxWelcomeTitle   = 200
 	maxWelcomeMessage = 5000
@@ -28,6 +32,8 @@ type Theme struct {
 	Mode            string `json:"mode,omitempty"`             // "dark" (default) or "light"
 	PrimaryColor    string `json:"primary_color,omitempty"`    // "#RRGGBB"
 	BackgroundColor string `json:"background_color,omitempty"` // "#RRGGBB"
+	TextColor       string `json:"text_color,omitempty"`       // "#RRGGBB"; empty follows the mode
+	Transition      string `json:"transition,omitempty"`       // one of ThemeTransitions
 	Font            string `json:"font,omitempty"`             // one of a fixed list
 	Radius          string `json:"radius,omitempty"`           // corner rounding preset
 	// LogoURL and CoverURL accept an http(s) link or an uploaded file ("/files/<id>").
@@ -52,6 +58,7 @@ func ValidateTheme(t Theme) []string {
 	}
 	for _, c := range []struct{ field, value string }{
 		{"primary_color", t.PrimaryColor}, {"background_color", t.BackgroundColor},
+		{"text_color", t.TextColor},
 	} {
 		if c.value != "" && !hexColorPattern.MatchString(c.value) {
 			add(c.field, "must be a color like #RRGGBB")
@@ -59,6 +66,9 @@ func ValidateTheme(t Theme) []string {
 	}
 	if t.Mode != "" && !contains(ThemeModes, t.Mode) {
 		add("mode", "unknown mode %q", t.Mode)
+	}
+	if t.Transition != "" && !contains(ThemeTransitions, t.Transition) {
+		add("transition", "unknown transition %q", t.Transition)
 	}
 	if t.Font != "" && !contains(ThemeFonts, t.Font) {
 		add("font", "unknown font %q", t.Font)

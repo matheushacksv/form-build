@@ -1,6 +1,7 @@
 // Presentation settings mirroring app/internal/models/theme.go and settings.go.
 
 export type ThemeMode = 'dark' | 'light';
+export type ThemeTransition = 'up' | 'side' | 'fade' | 'zoom' | 'none';
 
 export interface Theme {
 	/** Missing means 'dark'. */
@@ -9,6 +10,10 @@ export interface Theme {
 	primary_color?: string;
 	/** "#RRGGBB" */
 	background_color?: string;
+	/** "#RRGGBB"; missing follows the mode. Muted text is derived from it. */
+	text_color?: string;
+	/** Step and screen changes; missing means 'up'. */
+	transition?: ThemeTransition;
 	font?: string;
 	radius?: string;
 	/** http(s) link or uploaded file path "/files/<id>" (see assetUrl in ending.ts). */

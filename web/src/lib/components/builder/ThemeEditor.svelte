@@ -4,6 +4,8 @@
 		FONTS,
 		MODES,
 		RADII,
+		TRANSITIONS,
+		themeTransition,
 		themeMode,
 		colorHint,
 		isHexColor,
@@ -32,6 +34,8 @@
 	let isDefault = $derived(
 		!theme.mode &&
 			!theme.primary_color &&
+			!theme.text_color &&
+			!theme.transition &&
 			!theme.background_color &&
 			!theme.font &&
 			!theme.radius &&
@@ -47,7 +51,11 @@
 		'rounded-lg border-gray-300 text-sm focus:border-brand-500 focus:ring-brand-500';
 </script>
 
-{#snippet colorField(label: string, key: 'primary_color' | 'background_color', fallback: string)}
+{#snippet colorField(
+	label: string,
+	key: 'primary_color' | 'background_color' | 'text_color',
+	fallback: string
+)}
 	<div class="text-sm text-gray-700">
 		<label for="theme-{key}-text" class="block">{label}</label>
 		<div class="mt-1 flex items-center gap-2">
@@ -133,7 +141,36 @@
 			'background_color',
 			mode === 'dark' ? '#050807' : '#f5f5f3'
 		)}
+		{@render colorField('Cor do texto', 'text_color', mode === 'dark' ? '#ffffff' : '#111311')}
 	</div>
+
+	<fieldset>
+		<legend class="text-sm text-gray-700">Transição entre etapas</legend>
+		<div class="mt-1 flex flex-wrap gap-2">
+			{#each TRANSITIONS as t (t.id)}
+				<label
+					class="cursor-pointer rounded-lg border px-3 py-1.5 text-sm {themeTransition(theme) ===
+					t.id
+						? 'border-brand-500 bg-brand-50 text-brand-800'
+						: 'border-gray-300 text-gray-700 hover:border-brand-300'}"
+				>
+					<input
+						type="radio"
+						name="theme-transition"
+						value={t.id}
+						checked={themeTransition(theme) === t.id}
+						onchange={() => (theme.transition = t.id === 'up' ? undefined : t.id)}
+						class="sr-only"
+					/>
+					{t.label}
+				</label>
+			{/each}
+		</div>
+		<p class="mt-1 text-xs text-gray-500">
+			A pré-visualização mostra a transição ao trocar. Quem pede menos animação no sistema não vê
+			nenhuma.
+		</p>
+	</fieldset>
 
 	<label class="block text-sm text-gray-700">
 		Fonte

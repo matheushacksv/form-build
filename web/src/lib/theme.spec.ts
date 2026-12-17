@@ -13,6 +13,12 @@ describe('themeStyle', () => {
 	it('is empty for the default theme', () => {
 		expect(themeStyle({})).toBe('');
 	});
+	it('sets the text color and fades it for secondary text', () => {
+		const s = themeStyle({ text_color: '#eeeeee' });
+		expect(s).toContain('--fb-text:#eeeeee');
+		expect(s).toContain('--fb-muted:color-mix(in srgb,#eeeeee 72%,transparent)');
+		expect(themeStyle({ text_color: 'white' })).toBe('');
+	});
 	it('derives hover and contrast color from primary', () => {
 		const s = themeStyle({ primary_color: '#ffffff' });
 		expect(s).toContain('--fb-primary:#ffffff');

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick, untrack, type Snippet } from 'svelte';
-	import { fly } from 'svelte/transition';
+	import type { ThemeTransition } from '#lib/design.ts';
+	import { prefersReducedMotion, stepIn } from '#lib/transitions.ts';
 	import { visibleFieldIds, visiblePages, type Answers } from '#lib/conditions.ts';
 	import type { Settings } from '#lib/design.ts';
 	import type { Field } from '#lib/forms.ts';
@@ -14,6 +15,7 @@
 	let {
 		intro,
 		autofocus = false,
+		transition = 'up',
 		fields,
 		settings = {},
 		answers = $bindable(),
@@ -26,6 +28,8 @@
 		intro?: Snippet;
 		/** Focus the first input on mount (the user just pressed a start button). */
 		autofocus?: boolean;
+		/** Entrance animation of each step (theme). */
+		transition?: ThemeTransition;
 		fields: Field[];
 		settings?: Settings;
 		answers: Answers;
@@ -81,6 +85,7 @@
 	}
 
 	function goTo(i: number) {
+		direction = i < index ? -1 : 1;
 		currentKey = pages[i]?.key ?? null;
 		pageErrors = {};
 		topEl?.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -114,8 +119,9 @@
 	}
 	$effect(() => () => clearTimeout(autoAdvance));
 
-	const reduceMotion =
-		typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const reduceMotion = prefersReducedMotion();
+	// 1 forward, -1 back: the 'side' transition enters from the matching side.
+	let direction = $state(1);
 	let progress = $derived(Math.round(((index + 1) / Math.max(pages.length, 1)) * 100));
 
 	function next() {
@@ -179,10 +185,11 @@
 			</div>
 		{/if}
 
-		{#key current.key}
+		<!-- The transition is part of the key so the builder preview replays it when changed. -->
+		{#key `${current.key}|${transition}`}
 			<div
 				bind:this={stepEl}
-				in:fly={{ y: 14, duration: reduceMotion ? 0 : 250 }}
+				in:stepIn={{ kind: transition, dir: direction, reduce: reduceMotion }}
 				class="flex flex-col gap-6"
 			>
 				{#if index === 0}{@render intro?.()}{/if}
