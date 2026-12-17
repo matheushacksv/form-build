@@ -1,0 +1,16 @@
+# Go API. Build context: app/
+FROM golang:1.27-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api .
+
+# alpine (not distroless) so the healthcheck has wget
+FROM alpine:3
+RUN apk add --no-cache ca-certificates tzdata && adduser -D -H app
+COPY --from=build /out/api /usr/local/bin/api
+USER app
+ENV GIN_MODE=release PORT=8080
+EXPOSE 8080
+CMD ["api"]

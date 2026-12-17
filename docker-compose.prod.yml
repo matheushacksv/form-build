@@ -1,0 +1,103 @@
+# Production stack (Docker Swarm + Traefik), on the server:
+#   docker build -t form-api:latest ./app && docker build -t form-web:latest ./web
+#   docker stack deploy -c docker-compose.prod.yml form-builder
+#
+# One public host. Traefik sends /api/* to the API (prefix stripped, same as the
+# dev Vite proxy) and everything else to the web, so the browser sees one origin.
+# Postgres and MinIO stay on the stack network only. The API applies pending
+# migrations on startup and creates the MinIO bucket if missing.
+#
+# .env next to this file: see .env.prod.example.
+
+services:
+  db:
+    image: postgres:19-alpine
+    env_file: ./.env
+    networks: [default]
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    command: ["server", "/data"]
+    env_file: ./.env
+    networks: [default]
+    volumes:
+      - minio_data:/data
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  api:
+    image: form-api:latest
+    env_file: ./.env
+    environment:
+      PORT: "8080"
+      GIN_MODE: release
+      MINIO_ENDPOINT: minio:9000
+      MINIO_USE_SSL: "false"
+    networks: [default, traefik]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      update_config:
+        order: start-first
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.form-builder-api.rule=Host(`forms.grupoenriquecedor.com.br`) && PathPrefix(`/api`)
+        - traefik.http.routers.form-builder-api.priority=10
+        - traefik.http.routers.form-builder-api.entrypoints=websecure
+        - traefik.http.routers.form-builder-api.tls.certresolver=letsencryptresolver
+        - traefik.http.routers.form-builder-api.middlewares=form-builder-strip-api
+        - traefik.http.middlewares.form-builder-strip-api.stripprefix.prefixes=/api
+        - traefik.http.services.form-builder-api.loadbalancer.server.port=8080
+
+  web:
+    image: form-web:latest
+    networks: [traefik]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      update_config:
+        order: start-first
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.form-builder-web.rule=Host(`forms.grupoenriquecedor.com.br`)
+        - traefik.http.routers.form-builder-web.priority=1
+        - traefik.http.routers.form-builder-web.entrypoints=websecure
+        - traefik.http.routers.form-builder-web.tls.certresolver=letsencryptresolver
+        - traefik.http.services.form-builder-web.loadbalancer.server.port=80
+
+networks:
+  default:
+  traefik:
+    external: true
+    name: OHenriquecedorNet
+
+volumes:
+  postgres_data:
+  minio_data:

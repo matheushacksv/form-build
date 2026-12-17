@@ -10,6 +10,7 @@ import (
 	"form/internal/middleware"
 	"form/internal/repository"
 	"form/internal/storage"
+	"form/migrations"
 	"log"
 
 	"github.com/gin-gonic/gin"
@@ -29,6 +30,10 @@ func main() {
 		log.Fatal(err)
 	}
 	defer pool.Close()
+
+	if err := database.Migrate(context.Background(), pool, migrations.FS); err != nil {
+		log.Fatal(err)
+	}
 
 	store, err := storage.New(context.Background(), storage.Config{
 		Endpoint:  cfg.MinioEndpoint,
