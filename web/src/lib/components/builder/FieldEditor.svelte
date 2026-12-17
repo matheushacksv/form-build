@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copyText } from '#lib/feedback.svelte.ts';
 	import {
 		FIELD_TYPES,
 		typeLabel,
@@ -57,13 +58,6 @@
 	let hiddenLink = $derived(
 		`${page.url.origin}/f/${page.params.id ?? '<id-do-formulário>'}?${field.id}=valor`
 	);
-	let copied = $state(false);
-
-	async function copyLink() {
-		await navigator.clipboard?.writeText(hiddenLink);
-		copied = true;
-		setTimeout(() => (copied = false), 1500);
-	}
 
 	function changeType(type: FieldType) {
 		field.type = type;
@@ -191,8 +185,12 @@
 						<code class="min-w-0 flex-1 truncate rounded bg-white px-2 py-1 text-xs">
 							{hiddenLink}
 						</code>
-						<button type="button" class={smallButton} onclick={copyLink}>
-							{copied ? 'Copiado!' : 'Copiar'}
+						<button
+							type="button"
+							class={smallButton}
+							onclick={() => copyText(hiddenLink, 'Link copiado.')}
+						>
+							Copiar
 						</button>
 					</div>
 					<p class="mt-2 text-xs text-gray-500">

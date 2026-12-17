@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { confirmDialog, toast } from '#lib/feedback.svelte.ts';
 	import { api } from '#lib/api.ts';
 	import type { Form, FormVersion } from '#lib/forms.ts';
 	import { formatAnswer, type FormResponse } from '#lib/responses.ts';
@@ -55,14 +56,21 @@
 	}
 
 	async function remove(r: FormResponse) {
-		if (!confirm('Excluir esta resposta? Essa ação não pode ser desfeita.')) return;
+		const ok = await confirmDialog({
+			title: 'Excluir esta resposta?',
+			message: 'Essa ação não pode ser desfeita.',
+			confirmLabel: 'Excluir',
+			danger: true
+		});
+		if (!ok) return;
 		try {
 			await api(`/forms/${form.id}/responses/${r.id}`, { method: 'DELETE' });
 			responses = responses.filter((x) => x.id !== r.id);
 			const v = versions?.find((x) => x.version === r.version);
 			if (v) v.response_count--;
+			toast.success('Resposta excluída.');
 		} catch {
-			error = 'Não foi possível excluir a resposta.';
+			toast.error('Não foi possível excluir a resposta.');
 		}
 	}
 

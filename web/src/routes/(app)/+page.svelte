@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api.ts';
+	import { confirmDialog, toast } from '#lib/feedback.svelte.ts';
 	import { STATUS_LABEL, type Form, type FormSummary } from '#lib/forms.ts';
 
 	let forms = $state<FormSummary[] | null>(null);
@@ -26,19 +27,29 @@
 			});
 			await goto(resolve('/(app)/forms/[id]', { id: form.id }));
 		} catch {
-			error = 'Não foi possível criar o formulário.';
+			toast.error('Não foi possível criar o formulário.');
 			creating = false;
 		}
 	}
 
 	async function remove(form: FormSummary) {
-		const extra = form.response_count > 0 ? ` e as ${form.response_count} respostas dele` : '';
-		if (!confirm(`Excluir "${form.title}"${extra}? Essa ação não pode ser desfeita.`)) return;
+		const n = form.response_count;
+		const ok = await confirmDialog({
+			title: `Excluir "${form.title}"?`,
+			message:
+				(n > 0
+					? `As ${n} ${n === 1 ? 'resposta' : 'respostas'} dele também serão excluídas. `
+					: '') + 'Essa ação não pode ser desfeita.',
+			confirmLabel: 'Excluir',
+			danger: true
+		});
+		if (!ok) return;
 		try {
 			await api(`/forms/${form.id}`, { method: 'DELETE' });
 			forms = forms?.filter((f) => f.id !== form.id) ?? null;
+			toast.success('Formulário excluído.');
 		} catch {
-			error = 'Não foi possível excluir o formulário.';
+			toast.error('Não foi possível excluir o formulário.');
 		}
 	}
 

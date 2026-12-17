@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { confirmDialog, copyText, toast } from '#lib/feedback.svelte.ts';
 	import { tick } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -62,12 +63,10 @@
 	const ENDING_KEY = 'ending';
 
 	let loadError = $state('');
-	let actionError = $state('');
 	let saveState = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
 	let publishing = $state(false);
 	let tab = $state<'edit' | 'preview' | 'responses'>('edit');
 	let expandedKey = $state<string | null>(null);
-	let copied = $state(false);
 	let savedSnapshot = $state('');
 
 	const payload = () => ({
@@ -211,8 +210,17 @@
 		// Finish saving before leaving the page instead of asking the user.
 		nav.cancel();
 		const target = nav.to.url.href;
-		void save().then((ok) => {
-			if (ok || confirm('Não foi possível salvar as últimas alterações. Sair mesmo assim?')) {
+		void save().then(async (ok) => {
+			if (
+				ok ||
+				(await confirmDialog({
+					title: 'Sair sem salvar?',
+					message: 'Não foi possível salvar as últimas alterações. Se sair agora, elas se perdem.',
+					confirmLabel: 'Sair mesmo assim',
+					cancelLabel: 'Ficar',
+					danger: true
+				}))
+			) {
 				savedSnapshot = JSON.stringify(payload());
 				// eslint-disable-next-line svelte/no-navigation-without-resolve -- target came from the router
 				void goto(target);
@@ -319,7 +327,7 @@
 		void expand(copy._key);
 	}
 
-	function remove(i: number) {
+	async function remove(i: number) {
 		if (isPage(fields[i])) {
 			// Its questions simply join the previous page.
 			fields.splice(i, 1);
@@ -327,10 +335,17 @@
 		}
 		const id = fields[i].id;
 		const dependents = fields.filter((f) => f.condition?.rules.some((r) => r.field === id));
-		const msg = dependents.length
-			? `Excluir esta pergunta? ${dependents.length} pergunta(s) usam ela em condições, e essas regras também serão removidas.`
-			: 'Excluir esta pergunta?';
-		if (!confirm(msg)) return;
+		const n = dependents.length;
+		const ok = await confirmDialog({
+			title: `Excluir "${fields[i].label || 'pergunta sem título'}"?`,
+			message: n
+				? `${n} ${n === 1 ? 'pergunta usa' : 'perguntas usam'} esta pergunta em condições; essas regras também serão removidas.`
+				: undefined,
+			confirmLabel: 'Excluir',
+			danger: true
+		});
+		// The list may have changed while the dialog was open.
+		if (!ok || fields[i]?.id !== id) return;
 		for (const f of dependents) {
 			if (!f.condition) continue;
 			f.condition.rules = f.condition.rules.filter((r) => r.field !== id);
@@ -351,11 +366,17 @@
 
 	async function setStatus(action: 'publish' | 'close') {
 		if (!form) return;
-		if (action === 'close' && !confirm('Encerrar o formulário? Ele deixa de aceitar respostas.'))
+		if (
+			action === 'close' &&
+			!(await confirmDialog({
+				title: 'Encerrar o formulário?',
+				message: 'Ele deixa de aceitar respostas. Você pode reabrir depois.',
+				confirmLabel: 'Encerrar'
+			}))
+		)
 			return;
-		actionError = '';
 		if (dirty && !(await save())) {
-			actionError = 'Não foi possível salvar as alterações. Tente novamente.';
+			toast.error('Não foi possível salvar as alterações. Tente novamente.');
 			return;
 		}
 		if (action === 'publish' && problemCount > 0) {
@@ -365,25 +386,21 @@
 		publishing = true;
 		try {
 			form = await api<Form>(`/forms/${form.id}/${action}`, { method: 'POST' });
+			toast.success(action === 'publish' ? 'Formulário publicado.' : 'Formulário encerrado.');
 		} catch (err) {
 			if (err instanceof ApiError && err.message === 'form has no fields')
-				actionError = 'Adicione ao menos uma pergunta antes de publicar.';
+				toast.error('Adicione ao menos uma pergunta antes de publicar.');
 			else if (err instanceof ApiError && err.status === 422) {
 				form.problems = err.details;
 				showFirstProblem();
-			} else actionError = 'Não foi possível concluir a ação. Tente novamente.';
+				toast.error('Corrija os itens destacados antes de publicar.');
+			} else toast.error('Não foi possível concluir a ação. Tente novamente.');
 		} finally {
 			publishing = false;
 		}
 	}
 
 	let publicUrl = $derived(form ? `${page.url.origin}${resolve('/f/[id]', { id: form.id })}` : '');
-
-	async function copyLink() {
-		await navigator.clipboard.writeText(publicUrl);
-		copied = true;
-		setTimeout(() => (copied = false), 2000);
-	}
 
 	const primaryButton =
 		'rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50';
@@ -503,10 +520,10 @@
 					{publicUrl}
 				</a>
 				<button
-					onclick={copyLink}
+					onclick={() => copyText(publicUrl, 'Link copiado.')}
 					class="ml-auto rounded-md border border-green-300 bg-white px-2 py-0.5 text-green-800 hover:bg-green-100"
 				>
-					{copied ? 'Copiado!' : 'Copiar'}
+					Copiar
 				</button>
 			</div>
 		{/if}
@@ -516,12 +533,6 @@
 				Quem responde ainda vê a versão {form.published_version}.
 				{form.status === 'published' ? 'Publique' : 'Reabra'} para aplicar as alterações; as respostas
 				já recebidas continuam ligadas à versão que foi respondida.
-			</p>
-		{/if}
-
-		{#if actionError}
-			<p role="alert" class="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-				{actionError}
 			</p>
 		{/if}
 
@@ -637,7 +648,7 @@
 									ontoggle={() => (expandedKey = expandedKey === field._key ? null : field._key)}
 									onlabelinput={() => onLabelInput(field)}
 									onmove={(d: -1 | 1) => move(i, d)}
-									onremove={() => remove(i)}
+									onremove={() => void remove(i)}
 								/>
 							{:else}
 								<FieldEditor
@@ -654,7 +665,7 @@
 									onidchange={(id: string) => onIdChange(field, id)}
 									onmove={(d: -1 | 1) => move(i, d)}
 									onduplicate={() => duplicate(i)}
-									onremove={() => remove(i)}
+									onremove={() => void remove(i)}
 								/>
 							{/if}
 						{/each}
