@@ -113,6 +113,44 @@
 	--fb-error: #dc2626;
 }
 
+/* Soft theme-color glow behind the form card. A radial gradient with the profile of
+   the old 120px blurred disk (same look) — a large filter: blur() is slow to paint on
+   integrated GPUs and in Firefox. Stops are the blurred disk's falloff, sampled every
+   12.5% of the radius; the element is sized to the full extent (disk radius + 3 × 120px). */
+.fb-glow-sm {
+	/* Was a 420px disk: radius 210 + 360 = 570px. */
+	width: 1140px;
+	height: 1140px;
+	background: radial-gradient(
+		closest-side,
+		color-mix(in srgb, var(--fb-glow-bg) 78%, transparent),
+		color-mix(in srgb, var(--fb-glow-bg) 73%, transparent) 12.5%,
+		color-mix(in srgb, var(--fb-glow-bg) 57%, transparent) 25%,
+		color-mix(in srgb, var(--fb-glow-bg) 37%, transparent) 37.5%,
+		color-mix(in srgb, var(--fb-glow-bg) 19%, transparent) 50%,
+		color-mix(in srgb, var(--fb-glow-bg) 7%, transparent) 62.5%,
+		color-mix(in srgb, var(--fb-glow-bg) 2%, transparent) 75%,
+		transparent 87.5%
+	);
+}
+.fb-glow-lg {
+	/* Was a 640px disk: radius 320 + 360 = 680px. */
+	width: 1360px;
+	height: 1360px;
+	background: radial-gradient(
+		closest-side,
+		color-mix(in srgb, var(--fb-glow-bg) 97%, transparent),
+		color-mix(in srgb, var(--fb-glow-bg) 94%, transparent) 12.5%,
+		color-mix(in srgb, var(--fb-glow-bg) 84%, transparent) 25%,
+		color-mix(in srgb, var(--fb-glow-bg) 63%, transparent) 37.5%,
+		color-mix(in srgb, var(--fb-glow-bg) 36%, transparent) 50%,
+		color-mix(in srgb, var(--fb-glow-bg) 15%, transparent) 62.5%,
+		color-mix(in srgb, var(--fb-glow-bg) 4%, transparent) 75%,
+		color-mix(in srgb, var(--fb-glow-bg) 1%, transparent) 87.5%,
+		transparent
+	);
+}
+
 /* Main call to action: a slow glow in the theme color. */
 @keyframes fb-glow {
 	0%,

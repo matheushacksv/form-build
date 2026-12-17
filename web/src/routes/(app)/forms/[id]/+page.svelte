@@ -1218,7 +1218,12 @@
 				{#if view === 'map'}
 					{#if panelInfo}
 						{#key panelInfo.id}
-							<FlowPanel title={panelInfo.title} subtitle={panelInfo.subtitle} onclose={closePanel}>
+							<FlowPanel
+								title={panelInfo.title}
+								subtitle={panelInfo.subtitle}
+								focusField={panel?.kind !== 'preview'}
+								onclose={closePanel}
+							>
 								{@render panelBody()}
 							</FlowPanel>
 						{/key}

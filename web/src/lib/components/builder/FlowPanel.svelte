@@ -6,9 +6,17 @@
 	let {
 		title,
 		subtitle = '',
+		focusField = true,
 		onclose,
 		children
-	}: { title: string; subtitle?: string; onclose: () => void; children: Snippet } = $props();
+	}: {
+		title: string;
+		subtitle?: string;
+		/** Focus the first text field on open; off for the preview (its fields are the form's). */
+		focusField?: boolean;
+		onclose: () => void;
+		children: Snippet;
+	} = $props();
 
 	let root = $state<HTMLElement>();
 	let heading = $state<HTMLElement>();
@@ -17,9 +25,11 @@
 	onMount(async () => {
 		opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 		await tick();
-		const first = root?.querySelector<HTMLElement>(
-			'input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea'
-		);
+		const first = focusField
+			? root?.querySelector<HTMLElement>(
+					'input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea'
+				)
+			: null;
 		(first ?? heading)?.focus({ preventScroll: true });
 	});
 	onDestroy(() => {

@@ -36,9 +36,9 @@
 >
 	<div
 		aria-hidden="true"
-		class="pointer-events-none absolute left-1/2 -z-10 -translate-x-1/2 rounded-full bg-(--fb-glow-bg) blur-[120px] {preview
-			? '-top-40 size-[420px]'
-			: '-top-1/4 size-[640px]'}"
+		class="pointer-events-none absolute left-1/2 -z-10 max-w-none -translate-x-1/2 {preview
+			? 'fb-glow-sm -top-[520px]'
+			: 'fb-glow-lg top-[calc(-25%-360px)]'}"
 	></div>
 	<div
 		aria-hidden="true"
