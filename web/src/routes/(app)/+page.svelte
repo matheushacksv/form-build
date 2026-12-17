@@ -2,12 +2,18 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api.ts';
+	import { duplicateForm } from '#lib/duplicate.ts';
 	import { confirmDialog, toast } from '#lib/feedback.svelte.ts';
 	import { STATUS_LABEL, type Form, type FormSummary } from '#lib/forms.ts';
+	import TemplatePicker from '#lib/components/TemplatePicker.svelte';
+	import type { FormTemplate } from '#lib/templates.ts';
 
 	let forms = $state<FormSummary[] | null>(null);
 	let error = $state('');
-	let creating = $state(false);
+	let duplicating = $state('');
+	let picking = $state(false);
+	/** Id of the model being created. */
+	let creating = $state<string | null>(null);
 
 	async function load() {
 		try {
@@ -18,18 +24,24 @@
 		}
 	}
 
-	async function create() {
-		creating = true;
+	async function create(template: FormTemplate) {
+		creating = template.id;
 		try {
 			const form = await api<Form>('/forms', {
 				method: 'POST',
-				body: JSON.stringify({ title: 'Formulário sem título', fields: [] })
+				body: JSON.stringify(template.payload)
 			});
 			await goto(resolve('/(app)/forms/[id]', { id: form.id }));
 		} catch {
 			toast.error('Não foi possível criar o formulário.');
-			creating = false;
+			creating = null;
 		}
+	}
+
+	async function duplicate(form: FormSummary) {
+		duplicating = form.id;
+		await duplicateForm(form.id);
+		duplicating = '';
 	}
 
 	async function remove(form: FormSummary) {
@@ -68,11 +80,10 @@
 	<div class="mb-6 flex items-center justify-between">
 		<h1 class="text-2xl font-semibold text-gray-900">Formulários</h1>
 		<button
-			onclick={create}
-			disabled={creating}
-			class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+			onclick={() => (picking = true)}
+			class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
 		>
-			{creating ? 'Criando…' : 'Novo formulário'}
+			Novo formulário
 		</button>
 	</div>
 
@@ -102,6 +113,14 @@
 						{STATUS_LABEL[form.status]}
 					</span>
 					<button
+						onclick={() => duplicate(form)}
+						disabled={duplicating !== ''}
+						class="rounded-lg px-2 py-1 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-50"
+						aria-label="Duplicar {form.title}"
+					>
+						{duplicating === form.id ? 'Duplicando…' : 'Duplicar'}
+					</button>
+					<button
 						onclick={() => remove(form)}
 						class="rounded-lg px-2 py-1 text-sm text-red-600 hover:bg-red-50"
 						aria-label="Excluir {form.title}"
@@ -113,3 +132,10 @@
 		</ul>
 	{/if}
 </main>
+
+<TemplatePicker
+	open={picking}
+	busyId={creating}
+	onpick={create}
+	onclose={() => (picking = false)}
+/>

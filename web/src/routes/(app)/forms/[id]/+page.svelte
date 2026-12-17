@@ -5,6 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { ApiError, api } from '#lib/api.ts';
+	import { duplicateForm } from '#lib/duplicate.ts';
 	import FieldEditor from '#lib/components/builder/FieldEditor.svelte';
 	import FormPreview from '#lib/components/builder/FormPreview.svelte';
 	import PageEditor from '#lib/components/builder/PageEditor.svelte';
@@ -418,6 +419,17 @@
 		}
 	}
 
+	async function duplicateThisForm() {
+		if (!form) return;
+		if (dirty && !(await save())) {
+			toast.error('Não foi possível salvar as alterações. Tente novamente.');
+			return;
+		}
+		publishing = true;
+		await duplicateForm(form.id);
+		publishing = false;
+	}
+
 	let publicUrl = $derived(form ? `${page.url.origin}${resolve('/f/[id]', { id: form.id })}` : '');
 
 	const primaryButton =
@@ -510,6 +522,14 @@
 						{problemCount === 1 ? 'problema' : 'problemas'}
 					</button>
 				{/if}
+
+				<button
+					onclick={duplicateThisForm}
+					disabled={publishing}
+					class="rounded-lg px-2 py-1.5 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-50"
+				>
+					Duplicar
+				</button>
 
 				{#if form.status === 'draft'}
 					<button onclick={() => setStatus('publish')} disabled={publishing} class={primaryButton}>

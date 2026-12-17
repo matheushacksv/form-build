@@ -180,3 +180,15 @@ type Rule struct {
 	Operator Operator `json:"operator"`
 	Value    any      `json:"value,omitempty"`
 }
+
+// MaxTitleLen is the title limit in characters (see formRequest in handlers).
+const MaxTitleLen = 200
+
+// DuplicateTitle names the copy of a form: "Cópia de <title>", cut to MaxTitleLen characters.
+func DuplicateTitle(title string) string {
+	r := []rune("Cópia de " + title)
+	if len(r) > MaxTitleLen {
+		r = r[:MaxTitleLen]
+	}
+	return string(r)
+}

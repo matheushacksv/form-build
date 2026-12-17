@@ -89,6 +89,7 @@ func main() {
 	forms.PUT("/:id", handlers.UpdateForm(formRepo))
 	forms.DELETE("/:id", handlers.DeleteForm(formRepo))
 
+	forms.POST("/:id/duplicate", handlers.DuplicateForm(formRepo))
 	forms.POST("/:id/publish", handlers.PublishForm(formRepo))
 	forms.POST("/:id/close", handlers.CloseForm(formRepo))
 	forms.GET("/:id/versions", handlers.ListFormVersions(formRepo))

@@ -73,7 +73,7 @@ func (r *FormRepository) Get(ctx context.Context, id, ownerID string) (*models.F
 func (r *FormRepository) ListByOwner(ctx context.Context, ownerID string, limit, offset int) ([]models.FormSummary, error) {
 	rows, err := r.pool.Query(
 		ctx,
-		`SELECT id, title, description, jsonb_array_length(fields), status,
+		`SELECT id, title, description, (SELECT count(*) FROM jsonb_array_elements(fields) x WHERE x->>'type' NOT IN ('page', 'hidden')), status,
 			(SELECT count(*) FROM responses WHERE form_id = forms.id), created_at, updated_at
 		FROM forms
 		WHERE owner_id = $1
@@ -243,4 +243,42 @@ func (r *FormRepository) Delete(ctx context.Context, id, ownerID string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// Duplicate copies the working copy of an owned form into a new draft owned by
+// the same user, in one transaction. Responses, versions, events and
+// integrations are not copied.
+func (r *FormRepository) Duplicate(ctx context.Context, id, ownerID string) (*models.Form, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
+
+	src, err := scanForm(tx.QueryRow(ctx, formSelect+` WHERE f.id = $1 AND f.owner_id = $2 FOR SHARE OF f`, id, ownerID))
+	if err != nil {
+		return nil, err
+	}
+	cp := &models.Form{
+		OwnerID: ownerID, Title: models.DuplicateTitle(src.Title), Description: src.Description,
+		Fields: src.Fields, Ending: src.Ending, Theme: src.Theme, Welcome: src.Welcome,
+		Settings: src.Settings, Endings: src.Endings,
+	}
+	err = tx.QueryRow(
+		ctx,
+		`INSERT INTO forms (owner_id, title, description, fields, ending, theme, welcome, settings, endings)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+		cp.OwnerID, cp.Title, cp.Description, cp.Fields, cp.Ending, cp.Theme, cp.Welcome, cp.Settings, cp.Endings,
+	).Scan(&cp.ID)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	out, err := scanForm(tx.QueryRow(ctx, formSelect+` WHERE f.id = $1`, cp.ID))
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

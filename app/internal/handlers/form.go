@@ -203,6 +203,18 @@ func GetPublicForm(repo *repository.FormRepository) gin.HandlerFunc {
 	}
 }
 
+// DuplicateForm copies the working copy of an owned form into a new draft.
+func DuplicateForm(repo *repository.FormRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		form, err := repo.Duplicate(c.Request.Context(), c.Param("id"), middleware.UserID(c))
+		if err != nil {
+			respondFormError(c, "duplicate form", err)
+			return
+		}
+		c.JSON(http.StatusCreated, form)
+	}
+}
+
 func DeleteForm(repo *repository.FormRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if err := repo.Delete(c.Request.Context(), c.Param("id"), middleware.UserID(c)); err != nil {
