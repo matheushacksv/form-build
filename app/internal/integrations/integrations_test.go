@@ -82,7 +82,7 @@ func TestPipedriveFindOrCreateDealAndNote(t *testing.T) {
 	s := &Service{Client: server.Client(), PipedriveBase: server.URL}
 	cfg := map[string]any{"api_token": "api-secret", "name_field": "name", "email_field": "email", "deal_title": "Lead {name} / {tags} / {consent}"}
 	payload := json.RawMessage(`{"form":{"title":"Form"},"response":{"answers":{"name":"Ana","email":"ana@example.com"},"fields":[{"id":"name","label":"Nome","value":"Ana"},{"id":"email","label":"E-mail","value":"ana@example.com"},{"id":"tags","label":"Tags","value":["A","B"]},{"id":"consent","label":"Consentimento","value":true},{"id":"empty","label":"Vazio","value":null}]}}`)
-	status, err := s.deliverPipedrive(context.Background(), cfg, payload)
+	status, err := s.deliverPipedrive(context.Background(), cfg, payload, 0)
 	if err != nil || status != 200 {
 		t.Fatalf("status=%d err=%v", status, err)
 	}

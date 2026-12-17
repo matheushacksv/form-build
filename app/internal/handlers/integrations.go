@@ -83,10 +83,16 @@ func (h *integrationHandler) Save(c *gin.Context) {
 			c.JSON(400, gin.H{"error": "api_token required"})
 			return
 		}
-		if name, _ := in.Config["name_field"].(string); name == "" {
-			c.JSON(400, gin.H{"error": "name_field required"})
+		if _, hasMappings := in.Config["mappings"]; hasMappings {
+			// New saves write mappings only.
+			for _, k := range []string{"name_field", "email_field", "phone_field"} {
+				delete(in.Config, k)
+			}
+		} else if name, _ := in.Config["name_field"].(string); name == "" {
+			c.JSON(400, gin.H{"error": "person.name mapping required"})
 			return
 		}
+		integrations.NormalizeOwner(in.Config)
 	}
 	raw, _ := json.Marshal(in.Config)
 	rec, err := h.svc.Save(c, f.ID, c.Param("iid"), in.Kind, enabled, raw)
@@ -154,50 +160,100 @@ func (h *integrationHandler) Test(c *gin.Context) {
 	}
 	for _, rec := range list {
 		if rec.ID == c.Param("iid") {
-			status, err := h.svc.TestIntegration(c, rec.ID)
+			status, warning, err := h.svc.TestIntegration(c, rec.ID)
 			if err != nil {
 				c.JSON(200, gin.H{"success": false, "status": status, "error": err.Error()})
 				return
 			}
-			c.JSON(200, gin.H{"success": true, "status": status})
+			out := gin.H{"success": true, "status": status}
+			if warning != "" {
+				out["warning"] = warning
+			}
+			c.JSON(200, out)
 			return
 		}
 	}
 	c.JSON(404, gin.H{"error": "integration not found"})
 }
 
-func (h *integrationHandler) Pipelines(c *gin.Context) {
-	if _, ok := ownedForm(c, h.forms, "list Pipedrive pipelines"); !ok {
-		return
-	}
+// pipedriveToken reads the optional api_token from the body, falling back to
+// the stored token of the form's Pipedrive integration.
+func (h *integrationHandler) pipedriveToken(c *gin.Context, formID string) string {
 	var req struct {
 		APIToken string `json:"api_token"`
 	}
 	_ = c.ShouldBindJSON(&req)
-	if req.APIToken == "" {
-		list, err := h.svc.List(c, c.Param("id"))
-		if err == nil {
-			for _, item := range list {
-				if item.Kind == "pipedrive" { // Stored token remains private to the service.
-					// Load token through an internal query method.
-					token, e := h.svc.StoredToken(c, item.ID)
-					if e == nil {
-						req.APIToken = token
-					}
-				}
+	if req.APIToken != "" {
+		return req.APIToken
+	}
+	list, err := h.svc.List(c, formID)
+	if err != nil {
+		return ""
+	}
+	for _, item := range list {
+		if item.Kind == "pipedrive" { // Stored token remains private to the service.
+			if token, e := h.svc.StoredToken(c, item.ID); e == nil && token != "" {
+				return token
 			}
 		}
 	}
-	if req.APIToken == "" {
+	return ""
+}
+
+func (h *integrationHandler) Pipelines(c *gin.Context) {
+	f, ok := ownedForm(c, h.forms, "list Pipedrive pipelines")
+	if !ok {
+		return
+	}
+	token := h.pipedriveToken(c, f.ID)
+	if token == "" {
 		c.JSON(400, gin.H{"error": "api_token required"})
 		return
 	}
-	out, err := h.svc.Pipelines(c, req.APIToken)
+	out, err := h.svc.Pipelines(c, token)
 	if err != nil {
 		c.JSON(502, gin.H{"error": err.Error()})
 		return
 	}
 	c.JSON(200, out)
+}
+
+// PipedriveFields lists the custom fields of person, deal and organization.
+func (h *integrationHandler) PipedriveFields(c *gin.Context) {
+	f, ok := ownedForm(c, h.forms, "list Pipedrive fields")
+	if !ok {
+		return
+	}
+	token := h.pipedriveToken(c, f.ID)
+	if token == "" {
+		c.JSON(400, gin.H{"error": "api_token required"})
+		return
+	}
+	out, err := h.svc.CustomFields(c, token)
+	if err != nil {
+		c.JSON(502, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(200, out)
+}
+
+// PipedriveUsers lists active Pipedrive users for owner assignment.
+func (h *integrationHandler) PipedriveUsers(c *gin.Context) {
+	f, ok := ownedForm(c, h.forms, "list Pipedrive users")
+	if !ok {
+		return
+	}
+	token := h.pipedriveToken(c, f.ID)
+	if token == "" {
+		c.JSON(400, gin.H{"error": "api_token required"})
+		return
+	}
+	out, err := h.svc.Users(c, token)
+	if err != nil {
+		c.JSON(502, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(200, gin.H{"data": out})
 }
 
 // IntegrationFieldIDs validates configured mappings against the current form fields.
@@ -211,10 +267,83 @@ func IntegrationFieldIDs(fields []models.Field, config map[string]any) error {
 			return errors.New("field mapping does not exist")
 		}
 	}
+	if raw, exists := config["mappings"]; exists {
+		mappings, ok := raw.([]any)
+		if !ok {
+			return errors.New("mappings must be an array")
+		}
+		seen, names := map[string]bool{}, 0
+		meta := map[string]bool{}
+		for _, k := range models.MetaKeys {
+			meta["meta."+k] = true
+		}
+		for _, item := range mappings {
+			m, ok := item.(map[string]any)
+			if !ok {
+				return errors.New("invalid mapping")
+			}
+			id, _ := m["field_id"].(string)
+			target, _ := m["target"].(string)
+			if (!valid[id] && !meta[id]) || id == "" {
+				return errors.New("field mapping does not exist")
+			}
+			if target == "person.name" {
+				names++
+			}
+			if seen[target] || !validMappingTarget(target) {
+				return errors.New("mapping targets must be valid and unique")
+			}
+			seen[target] = true
+		}
+		if names != 1 {
+			return errors.New("exactly one person.name mapping required")
+		}
+	}
+	if raw, exists := config["owner"]; exists {
+		owner, ok := raw.(map[string]any)
+		if !ok {
+			return errors.New("owner must be an object")
+		}
+		mode, _ := owner["mode"].(string)
+		ids, validIDs := owner["user_ids"].([]any)
+		if mode != "none" && mode != "single" && mode != "round_robin" {
+			return errors.New("invalid owner mode")
+		}
+		if (mode == "single" && len(ids) != 1) || (mode == "round_robin" && len(ids) < 2) {
+			return errors.New("invalid owner user_ids")
+		}
+		if mode != "none" && !validIDs {
+			return errors.New("invalid owner user_ids")
+		}
+		unique := map[int64]bool{}
+		for _, id := range ids {
+			n, ok := integrations.PositiveID(id)
+			if !ok {
+				return errors.New("owner ids must be positive integers")
+			}
+			if unique[n] {
+				return errors.New("owner ids must be unique")
+			}
+			unique[n] = true
+		}
+	}
 	for _, id := range []string{"url"} {
 		if raw, ok := config[id].(string); ok && strings.TrimSpace(raw) == "" {
 			return errors.New("required config is missing")
 		}
 	}
 	return nil
+}
+
+func validMappingTarget(t string) bool {
+	switch t {
+	case "person.name", "person.email", "person.phone", "organization.name", "deal.value":
+		return true
+	}
+	for _, p := range []string{"person.custom:", "deal.custom:", "organization.custom:"} {
+		if strings.HasPrefix(t, p) && len(strings.TrimPrefix(t, p)) > 0 {
+			return true
+		}
+	}
+	return false
 }

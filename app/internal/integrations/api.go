@@ -30,10 +30,13 @@ type PublicRecord struct {
 	Record
 	APITokenSet   bool   `json:"api_token_set,omitempty"`
 	APITokenLast4 string `json:"api_token_last4,omitempty"`
+	// OwnerNextUserID is who gets the next lead when the owner mode is round_robin.
+	OwnerNextUserID *int64 `json:"owner_next_user_id"`
+	cursor          int64
 }
 
 func (s *Service) List(ctx context.Context, formID string) ([]PublicRecord, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT id::text,form_id::text,kind,enabled,config,created_at::text,updated_at::text FROM form_integrations WHERE form_id=$1 ORDER BY created_at`, formID)
+	rows, err := s.Pool.Query(ctx, `SELECT id::text,form_id::text,kind,enabled,config,created_at::text,updated_at::text,rr_cursor FROM form_integrations WHERE form_id=$1 ORDER BY created_at`, formID)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +44,7 @@ func (s *Service) List(ctx context.Context, formID string) ([]PublicRecord, erro
 	out := []PublicRecord{}
 	for rows.Next() {
 		var x PublicRecord
-		if err := rows.Scan(&x.ID, &x.FormID, &x.Kind, &x.Enabled, &x.Config, &x.CreatedAt, &x.UpdatedAt); err != nil {
+		if err := rows.Scan(&x.ID, &x.FormID, &x.Kind, &x.Enabled, &x.Config, &x.CreatedAt, &x.UpdatedAt, &x.cursor); err != nil {
 			return nil, err
 		}
 		x.scrub()
@@ -64,15 +67,17 @@ func (x *PublicRecord) scrub() {
 		}
 	}
 	delete(c, "api_token")
+	x.OwnerNextUserID = nextOwner(c, x.cursor)
 	x.Config, _ = json.Marshal(c)
 }
 func (s *Service) Save(ctx context.Context, formID, id, kind string, enabled bool, raw json.RawMessage) (PublicRecord, error) {
 	var x Record
+	var cursor int64
 	var err error
 	if id == "" {
-		err = s.Pool.QueryRow(ctx, `INSERT INTO form_integrations(form_id,kind,enabled,config) VALUES($1,$2,$3,$4) RETURNING id::text,form_id::text,kind,enabled,config,created_at::text,updated_at::text`, formID, kind, enabled, raw).Scan(&x.ID, &x.FormID, &x.Kind, &x.Enabled, &x.Config, &x.CreatedAt, &x.UpdatedAt)
+		err = s.Pool.QueryRow(ctx, `INSERT INTO form_integrations(form_id,kind,enabled,config) VALUES($1,$2,$3,$4) RETURNING id::text,form_id::text,kind,enabled,config,created_at::text,updated_at::text,rr_cursor`, formID, kind, enabled, raw).Scan(&x.ID, &x.FormID, &x.Kind, &x.Enabled, &x.Config, &x.CreatedAt, &x.UpdatedAt, &cursor)
 	} else {
-		err = s.Pool.QueryRow(ctx, `UPDATE form_integrations SET enabled=$4,config=CASE WHEN kind='pipedrive' AND coalesce($5::jsonb->>'api_token','')='' THEN jsonb_set($5::jsonb,'{api_token}',to_jsonb(config->>'api_token')) ELSE $5::jsonb END,updated_at=now() WHERE form_id=$1 AND id=$2 AND kind=$3 RETURNING id::text,form_id::text,kind,enabled,config,created_at::text,updated_at::text`, formID, id, kind, enabled, raw).Scan(&x.ID, &x.FormID, &x.Kind, &x.Enabled, &x.Config, &x.CreatedAt, &x.UpdatedAt)
+		err = s.Pool.QueryRow(ctx, `UPDATE form_integrations SET enabled=$4,config=CASE WHEN kind='pipedrive' AND coalesce($5::jsonb->>'api_token','')='' THEN jsonb_set($5::jsonb,'{api_token}',to_jsonb(config->>'api_token')) ELSE $5::jsonb END,updated_at=now() WHERE form_id=$1 AND id=$2 AND kind=$3 RETURNING id::text,form_id::text,kind,enabled,config,created_at::text,updated_at::text,rr_cursor`, formID, id, kind, enabled, raw).Scan(&x.ID, &x.FormID, &x.Kind, &x.Enabled, &x.Config, &x.CreatedAt, &x.UpdatedAt, &cursor)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PublicRecord{}, pgx.ErrNoRows
@@ -80,7 +85,7 @@ func (s *Service) Save(ctx context.Context, formID, id, kind string, enabled boo
 	if err != nil {
 		return PublicRecord{}, err
 	}
-	out := PublicRecord{Record: x}
+	out := PublicRecord{Record: x, cursor: cursor}
 	out.scrub()
 	return out, nil
 }
@@ -96,36 +101,59 @@ func (s *Service) StoredToken(ctx context.Context, id string) (string, error) {
 	err := s.Pool.QueryRow(ctx, `SELECT config->>'api_token' FROM form_integrations WHERE id=$1 AND kind='pipedrive'`, id).Scan(&token)
 	return token, err
 }
-func (s *Service) TestIntegration(ctx context.Context, id string) (int, error) {
+
+// TestIntegration sends a sample lead. It never advances the round-robin queue:
+// it uses the owner who is next without incrementing. The warning is non-empty
+// when the delivery worked but skipped something.
+func (s *Service) TestIntegration(ctx context.Context, id string) (int, string, error) {
 	var kind string
 	var cfg json.RawMessage
-	if err := s.Pool.QueryRow(ctx, `SELECT kind,config FROM form_integrations WHERE id=$1`, id).Scan(&kind, &cfg); err != nil {
-		return 0, err
+	var cursor int64
+	if err := s.Pool.QueryRow(ctx, `SELECT kind,config,rr_cursor FROM form_integrations WHERE id=$1`, id).Scan(&kind, &cfg, &cursor); err != nil {
+		return 0, "", err
 	}
 	var c map[string]any
 	_ = json.Unmarshal(cfg, &c)
 	if kind == "webhook" {
-		return s.Test(ctx, PublicRecord{Record: Record{Kind: kind, Config: cfg}})
+		status, err := s.Test(ctx, PublicRecord{Record: Record{Kind: kind, Config: cfg}})
+		return status, "", err
 	}
-	name, _ := c["name_field"].(string)
-	email, _ := c["email_field"].(string)
-	phone, _ := c["phone_field"].(string)
-	answers := map[string]any{name: "Contato de teste"}
-	if email != "" {
-		answers[email] = "teste@example.com"
+	var owner int64
+	if mode, ids := OwnerConfig(c); mode == "single" && len(ids) > 0 {
+		owner = ids[0]
+	} else if next := nextOwner(c, cursor); next != nil {
+		owner = *next
 	}
-	if phone != "" {
-		answers[phone] = "+5511999999999"
+	status, err := s.deliverPipedrive(ctx, c, samplePayload(c), owner)
+	var warning warningList
+	if errors.As(err, &warning) {
+		return status, warning.Error(), nil
 	}
-	fields := []map[string]any{{"id": name, "label": "Nome", "type": "short_text", "value": "Contato de teste"}}
-	if email != "" {
-		fields = append(fields, map[string]any{"id": email, "label": "E-mail", "type": "email", "value": "teste@example.com"})
+	return status, "", err
+}
+
+// samplePayload builds a test lead with a sample value for each standard mapping.
+func samplePayload(cfg map[string]any) json.RawMessage {
+	samples := map[string][2]string{
+		"person.name": {"Contato de teste", "short_text"}, "person.email": {"teste@example.com", "email"},
+		"person.phone": {"+5511999999999", "phone"}, "organization.name": {"Empresa de teste", "short_text"},
+		"deal.value": {"100", "number"},
 	}
-	if phone != "" {
-		fields = append(fields, map[string]any{"id": phone, "label": "Telefone", "type": "phone", "value": "+5511999999999"})
+	answers := map[string]any{}
+	fields := []map[string]any{}
+	for _, m := range configMappings(cfg) {
+		sample, ok := samples[m.Target]
+		if !ok || strings.HasPrefix(m.FieldID, "meta.") {
+			continue
+		}
+		if _, dup := answers[m.FieldID]; dup {
+			continue
+		}
+		answers[m.FieldID] = sample[0]
+		fields = append(fields, map[string]any{"id": m.FieldID, "label": m.Target, "type": sample[1], "value": sample[0]})
 	}
 	payload, _ := json.Marshal(map[string]any{"form": map[string]any{"id": "sample", "title": "Teste de integração"}, "response": map[string]any{"answers": answers, "fields": fields}})
-	return s.deliverPipedrive(ctx, c, payload)
+	return payload
 }
 func (s *Service) Deliveries(ctx context.Context, formID, id string) ([]map[string]any, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT d.id::text,d.status,d.attempts,d.next_attempt_at,d.last_error,d.last_status,d.created_at,d.updated_at FROM integration_deliveries d JOIN form_integrations i ON i.id=d.integration_id WHERE i.form_id=$1 AND i.id=$2 ORDER BY d.created_at DESC LIMIT 50`, formID, id)

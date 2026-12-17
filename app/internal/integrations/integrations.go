@@ -33,6 +33,7 @@ type Delivery struct {
 	ID, IntegrationID, ResponseID, Kind string
 	Attempts                            int
 	Config, Payload                     json.RawMessage
+	AssignedOwner                       *int64 // Pipedrive owner chosen on the first attempt; reused by retries
 }
 
 func New(pool *pgxpool.Pool) *Service {
@@ -78,10 +79,14 @@ func (s *Service) ProcessOne(ctx context.Context) (bool, error) {
 	}
 	defer tx.Rollback(ctx)
 	var d Delivery
-	err = tx.QueryRow(ctx, `SELECT d.id::text,d.integration_id::text,r.id::text,i.kind,d.attempts,i.config,
-		jsonb_build_object('event','response.created','form',jsonb_build_object('id',f.id,'title',fv.title),'response',jsonb_build_object('id',r.id,'version',fv.version,'submitted_at',r.submitted_at,'answers',r.answers,'meta',r.meta,'fields',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',x->>'id','label',x->>'label','type',x->>'type','value',r.answers->(x->>'id')) ORDER BY ord),'[]'::jsonb) FROM jsonb_array_elements(fv.fields) WITH ORDINALITY AS field(x,ord) WHERE x->>'type' <> 'page')))
+	err = tx.QueryRow(ctx, `SELECT d.id::text,d.integration_id::text,r.id::text,i.kind,d.attempts,i.config,d.assigned_owner_id,
+		jsonb_build_object('event','response.created','form',jsonb_build_object('id',f.id,'title',fv.title),'response',jsonb_build_object('id',r.id,'version',fv.version,'submitted_at',r.submitted_at,'answers',r.answers,'meta',r.meta,'fields',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',x->>'id','label',x->>'label','type',x->>'type','value',CASE
+			WHEN x->>'type'='single_choice' THEN coalesce((SELECT o->'label' FROM jsonb_array_elements(x->'options') o WHERE o->>'value'=r.answers->>(x->>'id') LIMIT 1),r.answers->(x->>'id'))
+			WHEN x->>'type'='multiple_choice' AND jsonb_typeof(r.answers->(x->>'id'))='array' THEN (SELECT jsonb_agg(coalesce((SELECT o->'label' FROM jsonb_array_elements(x->'options') o WHERE o->>'value'=a LIMIT 1),to_jsonb(a))) FROM jsonb_array_elements_text(r.answers->(x->>'id')) a)
+			ELSE r.answers->(x->>'id') END) ORDER BY ord),'[]'::jsonb) -- fields[].value carries option labels for choice questions; answers keep the raw option values.
+		FROM jsonb_array_elements(fv.fields) WITH ORDINALITY AS field(x,ord) WHERE x->>'type' <> 'page')))
 		FROM integration_deliveries d JOIN form_integrations i ON i.id=d.integration_id JOIN responses r ON r.id=d.response_id JOIN form_versions fv ON fv.id=r.version_id JOIN forms f ON f.id=fv.form_id
-		WHERE d.status='pending' AND d.response_id IS NOT NULL AND d.next_attempt_at<=now() ORDER BY d.next_attempt_at,d.created_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED`).Scan(&d.ID, &d.IntegrationID, &d.ResponseID, &d.Kind, &d.Attempts, &d.Config, &d.Payload)
+		WHERE d.status='pending' AND d.response_id IS NOT NULL AND d.next_attempt_at<=now() ORDER BY d.next_attempt_at,d.created_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED`).Scan(&d.ID, &d.IntegrationID, &d.ResponseID, &d.Kind, &d.Attempts, &d.Config, &d.AssignedOwner, &d.Payload)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, nil
@@ -91,6 +96,9 @@ func (s *Service) ProcessOne(ctx context.Context) (bool, error) {
 	attempts, leaseUntil := claimLease(d.Attempts, time.Now())
 	d.Attempts = attempts
 	if _, err = tx.Exec(ctx, `UPDATE integration_deliveries SET attempts=$2,next_attempt_at=$3,updated_at=now() WHERE id=$1`, d.ID, d.Attempts, leaseUntil); err != nil {
+		return false, err
+	}
+	if err = s.assignOwner(ctx, tx, &d); err != nil {
 		return false, err
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -144,6 +152,10 @@ func deliveryOutcome(attempt int, err error) (string, string) {
 	if errors.As(err, &warning) {
 		return "success", "nota não criada: " + warning.Error()
 	}
+	var list warningList
+	if errors.As(err, &list) {
+		return "success", list.Error()
+	}
 	return deliveryStatus(attempt, err), err.Error()
 }
 
@@ -172,7 +184,11 @@ func (s *Service) Deliver(ctx context.Context, d Delivery) (int, error) {
 		return s.do(req)
 	}
 	if d.Kind == "pipedrive" {
-		return s.deliverPipedrive(ctx, cfg, d.Payload)
+		var owner int64
+		if d.AssignedOwner != nil {
+			owner = *d.AssignedOwner
+		}
+		return s.deliverPipedrive(ctx, cfg, d.Payload, owner)
 	}
 	return 0, errors.New("unsupported integration kind")
 }
@@ -226,119 +242,6 @@ type permanentError struct{ error }
 func (e permanentError) Permanent() bool { return true }
 
 type noteWarning struct{ error }
-
-func (s *Service) deliverPipedrive(ctx context.Context, cfg map[string]any, payload json.RawMessage) (int, error) {
-	token, _ := cfg["api_token"].(string)
-	if token == "" {
-		return 0, permanentError{errors.New("Pipedrive API token is missing")}
-	}
-	var p struct {
-		Form struct {
-			Title string `json:"title"`
-		} `json:"form"`
-		Response struct {
-			Meta    map[string]string `json:"meta"`
-			Answers map[string]any    `json:"answers"`
-			Fields  []struct {
-				ID, Label, Type string
-				Value           any
-			} `json:"fields"`
-		} `json:"response"`
-	}
-	if err := json.Unmarshal(payload, &p); err != nil {
-		return 0, err
-	}
-	values := map[string]any{}
-	for _, f := range p.Response.Fields {
-		values[f.ID] = f.Value
-	}
-	get := func(key string) string {
-		id, _ := cfg[key].(string)
-		if id == "" {
-			return ""
-		}
-		value, ok := formatValue(values[id])
-		if !ok {
-			return ""
-		}
-		return value
-	}
-	name := get("name_field")
-	if name == "" {
-		return 0, permanentError{errors.New("mapped person name is empty")}
-	}
-	var personID any
-	if email := get("email_field"); email != "" {
-		status, res, err := s.pipedrive(ctx, token, http.MethodGet, "persons/search?term="+url.QueryEscape(email)+"&fields=email&exact_match=true", nil)
-		if err != nil {
-			return status, err
-		}
-		data, _ := res["data"].(map[string]any)
-		items, _ := data["items"].([]any)
-		if len(items) > 0 {
-			item, _ := items[0].(map[string]any)
-			person, _ := item["item"].(map[string]any)
-			personID = person["id"]
-		}
-	}
-	if personID == nil {
-		body := map[string]any{"name": name}
-		if x := get("email_field"); x != "" {
-			body["emails"] = []map[string]any{{"value": x, "primary": true, "label": "work"}}
-		}
-		if x := get("phone_field"); x != "" {
-			body["phones"] = []map[string]any{{"value": x, "primary": true, "label": "work"}}
-		}
-		status, res, err := s.pipedrive(ctx, token, http.MethodPost, "persons", body)
-		if err != nil {
-			return status, err
-		}
-		data, _ := res["data"].(map[string]any)
-		personID = data["id"]
-	}
-	if personID == nil {
-		return 0, errors.New("Pipedrive person response had no id")
-	}
-	title, _ := cfg["deal_title"].(string)
-	for _, f := range p.Response.Fields {
-		if value, ok := formatValue(f.Value); ok {
-			title = strings.ReplaceAll(title, "{"+f.ID+"}", value)
-		} else {
-			title = strings.ReplaceAll(title, "{"+f.ID+"}", "")
-		}
-	}
-	if title == "" {
-		title = p.Form.Title + " response"
-	}
-	body := map[string]any{"title": title, "person_id": personID}
-	for _, key := range []string{"pipeline_id", "stage_id"} {
-		if id, ok := pipedriveID(cfg[key]); ok {
-			body[key] = id
-		}
-	}
-	status, res, err := s.pipedrive(ctx, token, http.MethodPost, "deals", body)
-	if err != nil {
-		return status, err
-	}
-	data, _ := res["data"].(map[string]any)
-	dealID := data["id"]
-	if dealID == nil {
-		return 0, errors.New("Pipedrive deal response had no id")
-	}
-	var note strings.Builder
-	note.WriteString("Resposta do formulário: " + html.EscapeString(p.Form.Title) + "<br>")
-	for _, f := range p.Response.Fields {
-		if value, ok := formatValue(f.Value); ok {
-			note.WriteString(html.EscapeString(f.Label) + ": " + html.EscapeString(value) + "<br>")
-		}
-	}
-	writeMetaNote(&note, p.Response.Meta)
-	status, _, err = s.pipedrive(ctx, token, http.MethodPost, "../v1/notes", map[string]any{"deal_id": dealID, "content": note.String()})
-	if err != nil {
-		return status, noteWarning{err}
-	}
-	return status, nil
-}
 
 func formatValue(value any) (string, bool) {
 	switch v := value.(type) {
@@ -403,6 +306,9 @@ func pipedriveID(value any) (int64, bool) {
 	}
 	return n, n > 0
 }
+
+// PositiveID accepts only positive integer identifiers from JSON config.
+func PositiveID(value any) (int64, bool) { return pipedriveID(value) }
 
 func NormalizePipedriveIDs(config map[string]any) error {
 	for _, key := range []string{"pipeline_id", "stage_id"} {

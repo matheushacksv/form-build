@@ -98,6 +98,8 @@ func main() {
 	forms.GET("/:id/integrations/:iid/deliveries", integrationHandlers.Deliveries)
 	forms.POST("/:id/integrations/:iid/deliveries/:did/retry", integrationHandlers.Retry)
 	forms.POST("/:id/integrations/pipedrive/pipelines", integrationHandlers.Pipelines)
+	forms.POST("/:id/integrations/pipedrive/fields", integrationHandlers.PipedriveFields)
+	forms.POST("/:id/integrations/pipedrive/users", integrationHandlers.PipedriveUsers)
 
 	forms.GET("/:id/responses", handlers.ListResponses(formRepo, responseRepo))
 	forms.GET("/:id/responses/:responseId", handlers.GetResponse(formRepo, responseRepo))

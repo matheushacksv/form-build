@@ -6,10 +6,25 @@
 		attemptsLabel,
 		deliveryStatusLabel,
 		friendlyError,
+		cleanMappings,
+		configMappings,
 		insertPlaceholder,
-		mappableFields
+		mappingsValid,
+		ownerFromConfig,
+		ownerPayload,
+		suggestMappings,
+		validateOwner
 	} from '#lib/integrations.ts';
-	import type { Delivery, Integration, IntegrationKind } from '#lib/integrations.ts';
+	import type {
+		Delivery,
+		Integration,
+		IntegrationKind,
+		Mapping,
+		OwnerConfig,
+		PdFields,
+		PdUser
+	} from '#lib/integrations.ts';
+	import PipedriveMapping from './PipedriveMapping.svelte';
 	import { configText } from '#lib/integrations.ts';
 	type Pipeline = { id: number; name: string; stages?: { id: number; name: string }[] };
 	let { formId, fields }: { formId: string; fields: Field[] } = $props();
@@ -18,9 +33,12 @@
 	let busy = $state<Record<string, boolean>>({});
 	let url = $state('');
 	let token = $state('');
-	let nameField = $state('');
-	let emailField = $state('');
-	let phoneField = $state('');
+	let mappings = $state<Mapping[]>([]);
+	let owner = $state<OwnerConfig>({ mode: 'none', user_ids: [] });
+	let pdFields = $state<PdFields | null>(null);
+	let pdUsers = $state<PdUser[]>([]);
+	let fieldsError = $state('');
+	let usersError = $state('');
 	let dealTitle = $state('Novo formulário: {nome}');
 	let pipelines = $state<Pipeline[]>([]);
 	let pipelineId = $state('');
@@ -63,16 +81,30 @@
 		}
 	}
 	async function connect(silent = false) {
+		const body = JSON.stringify({ api_token: token });
+		const post = { method: 'POST', body } as const;
 		try {
-			const x = await api<{ data: Pipeline[] }>(`${base}/pipedrive/pipelines`, {
-				method: 'POST',
-				body: JSON.stringify({ api_token: token })
-			});
+			const x = await api<{ data: Pipeline[] }>(`${base}/pipedrive/pipelines`, post);
 			pipelines = x.data;
 			if (!silent) toast.success('Pipedrive conectado.');
 		} catch {
 			if (!silent) toast.error('Não foi possível conectar ao Pipedrive.');
 		}
+		fieldsError = '';
+		usersError = '';
+		const [pf, us] = await Promise.allSettled([
+			api<PdFields>(`${base}/pipedrive/fields`, post),
+			api<{ data: PdUser[] }>(`${base}/pipedrive/users`, post)
+		]);
+		if (pf.status === 'fulfilled') {
+			pdFields = {
+				person: pf.value.person ?? [],
+				deal: pf.value.deal ?? [],
+				organization: pf.value.organization ?? []
+			};
+		} else fieldsError = 'Não foi possível ler os campos do Pipedrive. Confira o token.';
+		if (us.status === 'fulfilled') pdUsers = us.value.data ?? [];
+		else usersError = 'Não foi possível ler os usuários do Pipedrive. Confira o token.';
 	}
 	async function load() {
 		const r = await api<{ data: Integration[] }>(base);
@@ -84,15 +116,14 @@
 				webhookEnabled = webhook.enabled;
 			}
 			if (pipedrive) {
-				nameField = configText(pipedrive.config.name_field);
-				emailField = configText(pipedrive.config.email_field);
-				phoneField = configText(pipedrive.config.phone_field);
+				mappings = configMappings(pipedrive.config);
+				owner = ownerFromConfig(pipedrive.config);
 				dealTitle = configText(pipedrive.config.deal_title, 'Novo formulário: {nome}');
 				pipelineId = configText(pipedrive.config.pipeline_id);
 				stageId = configText(pipedrive.config.stage_id);
 				pipedriveEnabled = pipedrive.enabled;
 				if (pipedrive.api_token_set) void connect(true);
-			}
+			} else mappings = suggestMappings(fields);
 		}
 		await loadLogs();
 	}
@@ -100,6 +131,17 @@
 		void load().catch(() => toast.error('Não foi possível carregar as integrações.'));
 	});
 	async function save(kind: IntegrationKind, item?: Integration, enabled?: boolean) {
+		if (kind === 'pipedrive') {
+			if (!mappingsValid(mappings, pdFields)) {
+				toast.error('Confira os campos do Pipedrive antes de salvar.');
+				return;
+			}
+			const oe = validateOwner(owner);
+			if (oe) {
+				toast.error(oe);
+				return;
+			}
+		}
 		await run(`save-${kind}`, async () => {
 			try {
 				const config =
@@ -107,9 +149,8 @@
 						? { url, secret: item?.config.secret }
 						: {
 								api_token: token,
-								name_field: nameField,
-								email_field: emailField,
-								phone_field: phoneField,
+								mappings: cleanMappings(mappings),
+								owner: ownerPayload(owner),
 								deal_title: dealTitle,
 								pipeline_id: pipelineId,
 								stage_id: stageId
@@ -454,36 +495,17 @@
 				</label>
 			</div>
 		{/if}
-		<div class="mt-4 grid gap-4 sm:grid-cols-3">
-			<label class="block text-sm font-medium">
-				Nome da pessoa (obrigatório)
-				<select class={input} bind:value={nameField}>
-					<option value="">Selecionar campo</option>
-					{#each mappableFields(fields, 'name') as f (f.id)}<option value={f.id}>
-							{f.label}
-						</option>{/each}
-				</select>
-			</label>
-			<label class="block text-sm font-medium">
-				E-mail
-				<select class={input} bind:value={emailField}>
-					<option value="">Nenhum</option>
-					{#each mappableFields(fields, 'email') as f (f.id)}<option value={f.id}>
-							{f.label}
-						</option>{/each}
-				</select>
-			</label>
-			<label class="block text-sm font-medium">
-				Telefone
-				<select class={input} bind:value={phoneField}>
-					<option value="">Nenhum</option>
-					{#each mappableFields(fields, 'phone') as f (f.id)}<option value={f.id}>
-							{f.label}
-						</option>{/each}
-				</select>
-			</label>
-		</div>
-		<label class="mt-4 block text-sm font-medium">
+		<PipedriveMapping
+			{fields}
+			bind:mappings
+			bind:owner
+			{pdFields}
+			users={pdUsers}
+			{fieldsError}
+			{usersError}
+			nextUserId={pipedrive?.owner_next_user_id}
+		/>
+		<label class="mt-6 block text-sm font-medium">
 			Título do negócio
 			<input class={input} bind:value={dealTitle} />
 			<span class="mt-1 block text-xs font-normal text-gray-500">
