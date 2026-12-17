@@ -5,8 +5,11 @@ import "time"
 // Form is the owner's view. Title, Description and Fields are the editable working
 // copy; respondents see the frozen FormVersion number PublishedVersion.
 type Form struct {
-	ID          string  `json:"id"`
-	OwnerID     string  `json:"owner_id"`
+	ID string `json:"id"`
+	// OwnerID is who created the form (nil once they leave the company).
+	OwnerID *string `json:"owner_id"`
+	// CompanyID is the team that owns the form: every member can open it.
+	CompanyID   string  `json:"company_id"`
 	Title       string  `json:"title"`
 	Description string  `json:"description"`
 	Fields      []Field `json:"fields"`
@@ -87,14 +90,16 @@ type PublicForm struct {
 
 // FormSummary is the list view of a form, without its fields.
 type FormSummary struct {
-	ID            string    `json:"id"`
-	Title         string    `json:"title"`
-	Description   string    `json:"description"`
-	FieldCount    int       `json:"field_count"`
-	Status        string    `json:"status"`
-	ResponseCount int       `json:"response_count"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Description   string `json:"description"`
+	FieldCount    int    `json:"field_count"`
+	Status        string `json:"status"`
+	ResponseCount int    `json:"response_count"`
+	// CreatedBy is the creator's name ("" when they left the company).
+	CreatedBy string    `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type FieldType string

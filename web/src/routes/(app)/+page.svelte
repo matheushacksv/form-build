@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { currentUser } from '#lib/team.ts';
+	const viewer = currentUser();
+	const admin = $derived(viewer()?.role === 'admin');
+
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api.ts';
@@ -106,7 +110,8 @@
 						<p class="text-sm text-gray-500">
 							{form.field_count}
 							{form.field_count === 1 ? 'pergunta' : 'perguntas'} · {form.response_count}
-							{form.response_count === 1 ? 'resposta' : 'respostas'}
+							{form.response_count === 1 ? 'resposta' : 'respostas'}{#if form.created_by}
+								· {form.created_by}{/if}
 						</p>
 					</a>
 					<span class="rounded-full px-2.5 py-0.5 text-xs font-medium {badge[form.status]}">
@@ -120,13 +125,13 @@
 					>
 						{duplicating === form.id ? 'Duplicando…' : 'Duplicar'}
 					</button>
-					<button
-						onclick={() => remove(form)}
-						class="rounded-lg px-2 py-1 text-sm text-red-600 hover:bg-red-50"
-						aria-label="Excluir {form.title}"
-					>
-						Excluir
-					</button>
+					{#if admin}<button
+							onclick={() => remove(form)}
+							class="rounded-lg px-2 py-1 text-sm text-red-600 hover:bg-red-50"
+							aria-label="Excluir {form.title}"
+						>
+							Excluir
+						</button>{/if}
 				</li>
 			{/each}
 		</ul>

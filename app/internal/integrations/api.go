@@ -37,7 +37,7 @@ type PublicRecord struct {
 }
 
 func (s *Service) List(ctx context.Context, formID string) ([]PublicRecord, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT i.id::text,i.form_id::text,i.kind,i.enabled,i.config,i.created_at::text,i.updated_at::text,i.rr_cursor,EXISTS(SELECT 1 FROM forms f JOIN user_integrations ui ON ui.user_id=f.owner_id AND ui.kind='pipedrive' WHERE f.id=i.form_id) FROM form_integrations i WHERE i.form_id=$1 ORDER BY i.created_at`, formID)
+	rows, err := s.Pool.Query(ctx, `SELECT i.id::text,i.form_id::text,i.kind,i.enabled,i.config,i.created_at::text,i.updated_at::text,i.rr_cursor,EXISTS(SELECT 1 FROM forms f JOIN company_integrations ci ON ci.company_id=f.company_id AND ci.kind='pipedrive' WHERE f.id=i.form_id) FROM form_integrations i WHERE i.form_id=$1 ORDER BY i.created_at`, formID)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +94,7 @@ func (s *Service) Save(ctx context.Context, formID, id, kind string, enabled boo
 	}
 	out := PublicRecord{Record: x, cursor: cursor}
 	if kind == "pipedrive" {
-		_ = s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM forms f JOIN user_integrations ui ON ui.user_id=f.owner_id AND ui.kind='pipedrive' WHERE f.id=$1)`, formID).Scan(&out.AccountConnected)
+		_ = s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM forms f JOIN company_integrations ci ON ci.company_id=f.company_id AND ci.kind='pipedrive' WHERE f.id=$1)`, formID).Scan(&out.AccountConnected)
 	}
 	out.scrub()
 	return out, nil
@@ -129,11 +129,11 @@ type PipedriveConnection struct {
 	UpdatedAt   *string `json:"updated_at"`
 }
 
-func (s *Service) PipedriveConnection(ctx context.Context, userID string) (PipedriveConnection, error) {
+func (s *Service) PipedriveConnection(ctx context.Context, companyID string) (PipedriveConnection, error) {
 	var token, updated string
 	// company_name/name are absent for tokens moved from forms by the migration.
 	var company, name *string
-	err := s.Pool.QueryRow(ctx, `SELECT coalesce(config->>'api_token',''),nullif(config->>'company_name',''),nullif(config->>'name',''),updated_at::text FROM user_integrations WHERE user_id=$1 AND kind='pipedrive'`, userID).Scan(&token, &company, &name, &updated)
+	err := s.Pool.QueryRow(ctx, `SELECT coalesce(config->>'api_token',''),nullif(config->>'company_name',''),nullif(config->>'name',''),updated_at::text FROM company_integrations WHERE company_id=$1 AND kind='pipedrive'`, companyID).Scan(&token, &company, &name, &updated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PipedriveConnection{Connected: false}, nil
 	}
@@ -147,28 +147,28 @@ func (s *Service) PipedriveConnection(ctx context.Context, userID string) (Piped
 	return PipedriveConnection{Connected: true, TokenLast4: &last4, CompanyName: company, UserName: name, UpdatedAt: &updated}, nil
 }
 
-func (s *Service) PipedriveToken(ctx context.Context, userID string) (string, error) {
+func (s *Service) PipedriveToken(ctx context.Context, companyID string) (string, error) {
 	var token string
-	err := s.Pool.QueryRow(ctx, `SELECT config->>'api_token' FROM user_integrations WHERE user_id=$1 AND kind='pipedrive'`, userID).Scan(&token)
+	err := s.Pool.QueryRow(ctx, `SELECT config->>'api_token' FROM company_integrations WHERE company_id=$1 AND kind='pipedrive'`, companyID).Scan(&token)
 	return token, err
 }
 
 func (s *Service) FormOwnerPipedriveToken(ctx context.Context, formID string) string {
 	var token string
-	err := s.Pool.QueryRow(ctx, `SELECT ui.config->>'api_token' FROM forms f JOIN user_integrations ui ON ui.user_id=f.owner_id AND ui.kind='pipedrive' WHERE f.id=$1`, formID).Scan(&token)
+	err := s.Pool.QueryRow(ctx, `SELECT ci.config->>'api_token' FROM forms f JOIN company_integrations ci ON ci.company_id=f.company_id AND ci.kind='pipedrive' WHERE f.id=$1`, formID).Scan(&token)
 	if err != nil {
 		return ""
 	}
 	return token
 }
 
-func (s *Service) SavePipedriveConnection(ctx context.Context, userID, token, company, name string) error {
-	_, err := s.Pool.Exec(ctx, `INSERT INTO user_integrations(user_id,kind,config) VALUES($1,'pipedrive',jsonb_build_object('api_token',$2::text,'company_name',$3::text,'name',$4::text)) ON CONFLICT(user_id,kind) DO UPDATE SET config=EXCLUDED.config,updated_at=now()`, userID, token, company, name)
+func (s *Service) SavePipedriveConnection(ctx context.Context, companyID, token, company, name string) error {
+	_, err := s.Pool.Exec(ctx, `INSERT INTO company_integrations(company_id,kind,config) VALUES($1,'pipedrive',jsonb_build_object('api_token',$2::text,'company_name',$3::text,'name',$4::text)) ON CONFLICT(company_id,kind) DO UPDATE SET config=EXCLUDED.config,updated_at=now()`, companyID, token, company, name)
 	return err
 }
 
-func (s *Service) DeletePipedriveConnection(ctx context.Context, userID string) error {
-	_, err := s.Pool.Exec(ctx, `DELETE FROM user_integrations WHERE user_id=$1 AND kind='pipedrive'`, userID)
+func (s *Service) DeletePipedriveConnection(ctx context.Context, companyID string) error {
+	_, err := s.Pool.Exec(ctx, `DELETE FROM company_integrations WHERE company_id=$1 AND kind='pipedrive'`, companyID)
 	return err
 }
 
@@ -179,8 +179,8 @@ func (s *Service) TestIntegration(ctx context.Context, id string) (int, string, 
 	var kind string
 	var cfg json.RawMessage
 	var cursor int64
-	var ownerID string
-	if err := s.Pool.QueryRow(ctx, `SELECT i.kind,i.config,i.rr_cursor,f.owner_id::text FROM form_integrations i JOIN forms f ON f.id=i.form_id WHERE i.id=$1`, id).Scan(&kind, &cfg, &cursor, &ownerID); err != nil {
+	var companyID string
+	if err := s.Pool.QueryRow(ctx, `SELECT i.kind,i.config,i.rr_cursor,f.company_id::text FROM form_integrations i JOIN forms f ON f.id=i.form_id WHERE i.id=$1`, id).Scan(&kind, &cfg, &cursor, &companyID); err != nil {
 		return 0, "", err
 	}
 	var c map[string]any
@@ -193,7 +193,7 @@ func (s *Service) TestIntegration(ctx context.Context, id string) (int, string, 
 		status, err := s.testMeta(ctx, c)
 		return status, "", err
 	}
-	token, err := s.PipedriveToken(ctx, ownerID)
+	token, err := s.PipedriveToken(ctx, companyID)
 	if err != nil || token == "" {
 		return 0, "", permanentError{errors.New("Pipedrive não conectado. Conecte em Configurações.")}
 	}

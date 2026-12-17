@@ -11,7 +11,7 @@ import (
 
 // formSelect reads a form plus whether its working copy differs from the
 // latest published version (jsonb <> compares semantically).
-const formSelect = `SELECT f.id, f.owner_id, f.title, f.description, f.fields, f.ending,
+const formSelect = `SELECT f.id, f.owner_id, f.company_id, f.title, f.description, f.fields, f.ending,
 		f.theme, f.welcome, f.settings, f.endings, f.status,
 		f.published_at, f.published_version,
 		(v.id IS NOT NULL AND (v.title <> f.title OR v.description <> f.description
@@ -34,7 +34,7 @@ func NewFormRepository(pool *pgxpool.Pool) *FormRepository {
 
 func scanForm(row pgx.Row) (*models.Form, error) {
 	f := &models.Form{}
-	err := row.Scan(&f.ID, &f.OwnerID, &f.Title, &f.Description, &f.Fields, &f.Ending,
+	err := row.Scan(&f.ID, &f.OwnerID, &f.CompanyID, &f.Title, &f.Description, &f.Fields, &f.Ending,
 		&f.Theme, &f.Welcome, &f.Settings, &f.Endings, &f.Status,
 		&f.PublishedAt, &f.PublishedVersion, &f.HasUnpublishedChanges, &f.CreatedAt, &f.UpdatedAt)
 	if err != nil {
@@ -57,29 +57,31 @@ func scanVersion(row pgx.Row) (*models.FormVersion, error) {
 func (r *FormRepository) Create(ctx context.Context, f *models.Form) error {
 	err := r.pool.QueryRow(
 		ctx,
-		`INSERT INTO forms (owner_id, title, description, fields, ending, theme, welcome, settings, endings)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		`INSERT INTO forms (owner_id, company_id, title, description, fields, ending, theme, welcome, settings, endings)
+		VALUES ($1, $10, $2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING id, status, published_at, published_version, created_at, updated_at`,
-		f.OwnerID, f.Title, f.Description, f.Fields, f.Ending, f.Theme, f.Welcome, f.Settings, f.Endings,
+		f.OwnerID, f.Title, f.Description, f.Fields, f.Ending, f.Theme, f.Welcome, f.Settings, f.Endings, f.CompanyID,
 	).Scan(&f.ID, &f.Status, &f.PublishedAt, &f.PublishedVersion, &f.CreatedAt, &f.UpdatedAt)
 	return mapError(err)
 }
 
-// Get returns the form only if it belongs to ownerID; otherwise ErrNotFound.
-func (r *FormRepository) Get(ctx context.Context, id, ownerID string) (*models.Form, error) {
-	return scanForm(r.pool.QueryRow(ctx, formSelect+` WHERE f.id = $1 AND f.owner_id = $2`, id, ownerID))
+// Get returns the form only if it belongs to companyID; otherwise ErrNotFound.
+func (r *FormRepository) Get(ctx context.Context, id, companyID string) (*models.Form, error) {
+	return scanForm(r.pool.QueryRow(ctx, formSelect+` WHERE f.id = $1 AND f.company_id = $2`, id, companyID))
 }
 
-func (r *FormRepository) ListByOwner(ctx context.Context, ownerID string, limit, offset int) ([]models.FormSummary, error) {
+// ListByCompany lists the team's forms, newest first, with the creator's name.
+func (r *FormRepository) ListByCompany(ctx context.Context, companyID string, limit, offset int) ([]models.FormSummary, error) {
 	rows, err := r.pool.Query(
 		ctx,
-		`SELECT id, title, description, (SELECT count(*) FROM jsonb_array_elements(fields) x WHERE x->>'type' NOT IN ('page', 'hidden')), status,
-			(SELECT count(*) FROM responses WHERE form_id = forms.id), created_at, updated_at
-		FROM forms
-		WHERE owner_id = $1
-		ORDER BY created_at DESC, id DESC
+		`SELECT f.id, f.title, f.description, (SELECT count(*) FROM jsonb_array_elements(f.fields) x WHERE x->>'type' NOT IN ('page', 'hidden')), f.status,
+			(SELECT count(*) FROM responses WHERE form_id = f.id), coalesce(u.name, ''), f.created_at, f.updated_at
+		FROM forms f
+		LEFT JOIN users u ON u.id = f.owner_id
+		WHERE f.company_id = $1
+		ORDER BY f.created_at DESC, f.id DESC
 		LIMIT $2 OFFSET $3`,
-		ownerID, limit, offset,
+		companyID, limit, offset,
 	)
 	if err != nil {
 		return nil, err
@@ -89,7 +91,7 @@ func (r *FormRepository) ListByOwner(ctx context.Context, ownerID string, limit,
 	forms := []models.FormSummary{}
 	for rows.Next() {
 		var f models.FormSummary
-		if err := rows.Scan(&f.ID, &f.Title, &f.Description, &f.FieldCount, &f.Status, &f.ResponseCount, &f.CreatedAt, &f.UpdatedAt); err != nil {
+		if err := rows.Scan(&f.ID, &f.Title, &f.Description, &f.FieldCount, &f.Status, &f.ResponseCount, &f.CreatedBy, &f.CreatedAt, &f.UpdatedAt); err != nil {
 			return nil, err
 		}
 		forms = append(forms, f)
@@ -104,8 +106,8 @@ func (r *FormRepository) Update(ctx context.Context, f *models.Form) (*models.Fo
 		ctx,
 		`UPDATE forms SET title = $3, description = $4, fields = $5, ending = $6,
 			theme = $7, welcome = $8, settings = $9, endings = $10, updated_at = now()
-		WHERE id = $1 AND owner_id = $2`,
-		f.ID, f.OwnerID, f.Title, f.Description, f.Fields, f.Ending, f.Theme, f.Welcome, f.Settings, f.Endings,
+		WHERE id = $1 AND company_id = $2`,
+		f.ID, f.CompanyID, f.Title, f.Description, f.Fields, f.Ending, f.Theme, f.Welcome, f.Settings, f.Endings,
 	)
 	if err != nil {
 		return nil, mapError(err)
@@ -113,12 +115,12 @@ func (r *FormRepository) Update(ctx context.Context, f *models.Form) (*models.Fo
 	if tag.RowsAffected() == 0 {
 		return nil, ErrNotFound
 	}
-	return r.Get(ctx, f.ID, f.OwnerID)
+	return r.Get(ctx, f.ID, f.CompanyID)
 }
 
 // Publish makes the working copy live. It freezes a new version when the form was
 // never published or has unpublished changes; otherwise it only reopens a closed form.
-func (r *FormRepository) Publish(ctx context.Context, id, ownerID string) (*models.Form, error) {
+func (r *FormRepository) Publish(ctx context.Context, id, companyID string) (*models.Form, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -126,7 +128,7 @@ func (r *FormRepository) Publish(ctx context.Context, id, ownerID string) (*mode
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
 
 	// Lock the form row so concurrent publishes cannot pick the same version number.
-	f, err := scanForm(tx.QueryRow(ctx, formSelect+` WHERE f.id = $1 AND f.owner_id = $2 FOR UPDATE OF f`, id, ownerID))
+	f, err := scanForm(tx.QueryRow(ctx, formSelect+` WHERE f.id = $1 AND f.company_id = $2 FOR UPDATE OF f`, id, companyID))
 	if err != nil {
 		return nil, err
 	}
@@ -170,27 +172,27 @@ func (r *FormRepository) Publish(ctx context.Context, id, ownerID string) (*mode
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
-	return r.Get(ctx, id, ownerID)
+	return r.Get(ctx, id, companyID)
 }
 
 // Close stops a published form from accepting responses.
-func (r *FormRepository) Close(ctx context.Context, id, ownerID string) (*models.Form, error) {
+func (r *FormRepository) Close(ctx context.Context, id, companyID string) (*models.Form, error) {
 	tag, err := r.pool.Exec(
 		ctx,
 		`UPDATE forms SET status = 'closed', updated_at = now()
-		WHERE id = $1 AND owner_id = $2 AND status = 'published'`,
-		id, ownerID,
+		WHERE id = $1 AND company_id = $2 AND status = 'published'`,
+		id, companyID,
 	)
 	if err != nil {
 		return nil, mapError(err)
 	}
 	if tag.RowsAffected() == 0 {
-		if _, err := r.Get(ctx, id, ownerID); err != nil {
+		if _, err := r.Get(ctx, id, companyID); err != nil {
 			return nil, err
 		}
 		return nil, ErrInvalidState
 	}
-	return r.Get(ctx, id, ownerID)
+	return r.Get(ctx, id, companyID)
 }
 
 // GetLiveVersion returns a version of a published form for respondents.
@@ -234,8 +236,8 @@ func (r *FormRepository) ListVersions(ctx context.Context, formID string) ([]mod
 	return out, rows.Err()
 }
 
-func (r *FormRepository) Delete(ctx context.Context, id, ownerID string) error {
-	tag, err := r.pool.Exec(ctx, `DELETE FROM forms WHERE id = $1 AND owner_id = $2`, id, ownerID)
+func (r *FormRepository) Delete(ctx context.Context, id, companyID string) error {
+	tag, err := r.pool.Exec(ctx, `DELETE FROM forms WHERE id = $1 AND company_id = $2`, id, companyID)
 	if err != nil {
 		return mapError(err)
 	}
@@ -245,30 +247,30 @@ func (r *FormRepository) Delete(ctx context.Context, id, ownerID string) error {
 	return nil
 }
 
-// Duplicate copies the working copy of an owned form into a new draft owned by
-// the same user, in one transaction. Responses, versions, events and
+// Duplicate copies the working copy of a company form into a new draft of the same
+// company created by userID, in one transaction. Responses, versions, events and
 // integrations are not copied.
-func (r *FormRepository) Duplicate(ctx context.Context, id, ownerID string) (*models.Form, error) {
+func (r *FormRepository) Duplicate(ctx context.Context, id, companyID, userID string) (*models.Form, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
 
-	src, err := scanForm(tx.QueryRow(ctx, formSelect+` WHERE f.id = $1 AND f.owner_id = $2 FOR SHARE OF f`, id, ownerID))
+	src, err := scanForm(tx.QueryRow(ctx, formSelect+` WHERE f.id = $1 AND f.company_id = $2 FOR SHARE OF f`, id, companyID))
 	if err != nil {
 		return nil, err
 	}
 	cp := &models.Form{
-		OwnerID: ownerID, Title: models.DuplicateTitle(src.Title), Description: src.Description,
+		OwnerID: &userID, CompanyID: companyID, Title: models.DuplicateTitle(src.Title), Description: src.Description,
 		Fields: src.Fields, Ending: src.Ending, Theme: src.Theme, Welcome: src.Welcome,
 		Settings: src.Settings, Endings: src.Endings,
 	}
 	err = tx.QueryRow(
 		ctx,
-		`INSERT INTO forms (owner_id, title, description, fields, ending, theme, welcome, settings, endings)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-		cp.OwnerID, cp.Title, cp.Description, cp.Fields, cp.Ending, cp.Theme, cp.Welcome, cp.Settings, cp.Endings,
+		`INSERT INTO forms (owner_id, company_id, title, description, fields, ending, theme, welcome, settings, endings)
+		VALUES ($1, $10, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+		cp.OwnerID, cp.Title, cp.Description, cp.Fields, cp.Ending, cp.Theme, cp.Welcome, cp.Settings, cp.Endings, cp.CompanyID,
 	).Scan(&cp.ID)
 	if err != nil {
 		return nil, mapError(err)

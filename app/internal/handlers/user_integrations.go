@@ -10,7 +10,7 @@ import (
 
 func PipedriveConnection(svc *integrations.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		out, err := svc.PipedriveConnection(c, middleware.UserID(c))
+		out, err := svc.PipedriveConnection(c, middleware.CompanyID(c))
 		if err != nil {
 			c.JSON(500, gin.H{"error": "internal error"})
 			return
@@ -37,11 +37,11 @@ func SavePipedriveConnection(svc *integrations.Service) gin.HandlerFunc {
 			c.JSON(502, gin.H{"error": "pipedrive_unavailable"})
 			return
 		}
-		if err := svc.SavePipedriveConnection(c, middleware.UserID(c), in.APIToken, company, name); err != nil {
+		if err := svc.SavePipedriveConnection(c, middleware.CompanyID(c), in.APIToken, company, name); err != nil {
 			c.JSON(500, gin.H{"error": "internal error"})
 			return
 		}
-		out, err := svc.PipedriveConnection(c, middleware.UserID(c))
+		out, err := svc.PipedriveConnection(c, middleware.CompanyID(c))
 		if err != nil {
 			c.JSON(500, gin.H{"error": "internal error"})
 			return
@@ -52,7 +52,7 @@ func SavePipedriveConnection(svc *integrations.Service) gin.HandlerFunc {
 
 func DeletePipedriveConnection(svc *integrations.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if err := svc.DeletePipedriveConnection(c, middleware.UserID(c)); err != nil {
+		if err := svc.DeletePipedriveConnection(c, middleware.CompanyID(c)); err != nil {
 			c.JSON(500, gin.H{"error": "internal error"})
 			return
 		}

@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { currentUser } from '#lib/team.ts';
+	const viewer = currentUser();
+	const admin = $derived(viewer()?.role === 'admin');
+
 	import { confirmDialog, toast } from '#lib/feedback.svelte.ts';
 	import { api } from '#lib/api.ts';
 	import type { Form, FormVersion } from '#lib/forms.ts';
@@ -272,13 +276,13 @@
 								>
 									Detalhes
 								</button>
-								<button
-									onclick={() => remove(r)}
-									class="rounded px-2 py-1 text-red-600 hover:bg-red-50"
-									aria-label="Excluir resposta"
-								>
-									Excluir
-								</button>
+								{#if admin}<button
+										onclick={() => remove(r)}
+										class="rounded px-2 py-1 text-red-600 hover:bg-red-50"
+										aria-label="Excluir resposta"
+									>
+										Excluir
+									</button>{/if}
 							</td>
 						</tr>
 					{/each}
@@ -350,7 +354,7 @@
 								{deliveryStatusLabel(d.status)}
 							</span>
 							<span class="text-gray-500">{attemptsLabel(d.attempts)}</span>
-							{#if d.status === 'failed'}
+							{#if admin && d.status === 'failed'}
 								<button
 									type="button"
 									disabled={retrying[d.id]}

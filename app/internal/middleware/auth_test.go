@@ -35,9 +35,11 @@ func TestRequireAuthSessions(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			check := func(context.Context, string) (time.Time, bool, error) { return tc.validAfter, tc.exists, nil }
+			check := func(context.Context, string) (Session, error) {
+				return Session{Exists: tc.exists, ValidAfter: tc.validAfter, CompanyID: "co-1", Role: "member"}, nil
+			}
 			r := gin.New()
-			r.GET("/", RequireAuth(tm, check), func(c *gin.Context) { c.String(200, UserID(c)) })
+			r.GET("/", RequireAuth(tm, check), func(c *gin.Context) { c.String(200, UserID(c)+"|"+CompanyID(c)) })
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			if tc.header != "" {
 				req.Header.Set("Authorization", tc.header)

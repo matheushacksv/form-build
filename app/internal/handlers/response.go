@@ -71,7 +71,7 @@ func SubmitResponse(forms *repository.FormRepository, responses *repository.Resp
 
 // ownedForm checks the form belongs to the caller, writing 404 otherwise.
 func ownedForm(c *gin.Context, forms *repository.FormRepository, op string) (*models.Form, bool) {
-	form, err := forms.Get(c.Request.Context(), c.Param("id"), middleware.UserID(c))
+	form, err := forms.Get(c.Request.Context(), c.Param("id"), middleware.CompanyID(c))
 	if err != nil {
 		respondFormError(c, op, err)
 		return nil, false

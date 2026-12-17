@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"fmt"
 	"form/config"
 	"form/internal/auth"
 	"form/internal/cleanup"
@@ -9,12 +11,18 @@ import (
 	"form/internal/handlers"
 	"form/internal/integrations"
 	"form/internal/middleware"
+	"form/internal/models"
 	"form/internal/repository"
 	"form/internal/storage"
 	"form/migrations"
 	"log"
+	"os"
+	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func main() {
@@ -36,6 +44,31 @@ func main() {
 		log.Fatal(err)
 	}
 
+	if len(os.Args) > 1 {
+		if len(os.Args) != 5 || os.Args[1] != "create-company" {
+			log.Fatal("api create-company EMPRESA NOME EMAIL < senha")
+		}
+		email := os.Args[4]
+		if binding.Validator.ValidateStruct(struct {
+			Email string `binding:"required,email"`
+		}{email}) != nil || strings.TrimSpace(os.Args[2]) == "" || strings.TrimSpace(os.Args[3]) == "" {
+			log.Fatal("Empresa, nome ou e-mail inválido")
+		}
+		input := bufio.NewScanner(os.Stdin)
+		if !input.Scan() || len(input.Bytes()) < 8 {
+			log.Fatal("Informe uma senha de pelo menos 8 caracteres na entrada padrão")
+		}
+		hash, err := bcrypt.GenerateFromPassword(input.Bytes(), bcrypt.DefaultCost)
+		if err != nil {
+			log.Fatal(err)
+		}
+		user := &models.User{Name: os.Args[3], Email: email, PasswordHash: string(hash)}
+		if err := repository.NewUserRepository(pool).CreateWithCompany(context.Background(), user, os.Args[2]); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(user.CompanyID)
+		return
+	}
 	store, err := storage.New(context.Background(), storage.Config{
 		Endpoint:  cfg.MinioEndpoint,
 		AccessKey: cfg.MinioUser,
@@ -47,30 +80,34 @@ func main() {
 		log.Fatal(err)
 	}
 
+	integrationService := integrations.New(pool)
+	go integrationService.Start(context.Background())
+	if cfg.UploadCleanupInterval > 0 {
+		cleaner := &cleanup.Uploads{Repo: repository.NewUploadRepository(pool), Store: store, TTL: cfg.UploadOrphanTTL}
+		cleaner.Start(context.Background(), cfg.UploadCleanupInterval)
+	}
+	registerRoutes(r, cfg, pool, store, integrationService)
+	r.Run(":" + cfg.Port)
+}
+
+func registerRoutes(r *gin.Engine, cfg *config.Config, pool *pgxpool.Pool, store *storage.Storage, integrationService *integrations.Service) {
 	userRepo := repository.NewUserRepository(pool)
 	formRepo := repository.NewFormRepository(pool)
 	responseRepo := repository.NewResponseRepository(pool)
-	integrationService := integrations.New(pool)
-	go integrationService.Start(context.Background())
 	uploadRepo := repository.NewUploadRepository(pool)
 	analyticsRepo := repository.NewAnalyticsRepository(pool)
-
-	if cfg.UploadCleanupInterval > 0 {
-		cleaner := &cleanup.Uploads{Repo: uploadRepo, Store: store, TTL: cfg.UploadOrphanTTL}
-		cleaner.Start(context.Background(), cfg.UploadCleanupInterval)
-	}
-
 	r.GET("/health", handlers.Health(pool))
 
 	tokens := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL)
 	requireAuth := middleware.RequireAuth(tokens, userRepo.SessionCheck)
 
+	handlers.RegisterTeam(r, requireAuth, userRepo, tokens)
 	r.POST("/auth/login", handlers.Login(userRepo, tokens))
 	r.GET("/auth/me", requireAuth, handlers.Me(userRepo))
 	r.POST("/auth/refresh", requireAuth, handlers.Refresh(tokens))
-	r.GET("/me/integrations/pipedrive", requireAuth, handlers.PipedriveConnection(integrationService))
-	r.PUT("/me/integrations/pipedrive", requireAuth, handlers.SavePipedriveConnection(integrationService))
-	r.DELETE("/me/integrations/pipedrive", requireAuth, handlers.DeletePipedriveConnection(integrationService))
+	r.GET("/me/integrations/pipedrive", requireAuth, middleware.RequireAdmin, handlers.PipedriveConnection(integrationService))
+	r.PUT("/me/integrations/pipedrive", requireAuth, middleware.RequireAdmin, handlers.SavePipedriveConnection(integrationService))
+	r.DELETE("/me/integrations/pipedrive", requireAuth, middleware.RequireAdmin, handlers.DeletePipedriveConnection(integrationService))
 
 	if cfg.AllowSignup {
 		r.POST("/users", handlers.CreateUser(userRepo))
@@ -88,27 +125,27 @@ func main() {
 	forms.GET("", handlers.ListForms(formRepo))
 	forms.GET("/:id", handlers.GetForm(formRepo))
 	forms.PUT("/:id", handlers.UpdateForm(formRepo))
-	forms.DELETE("/:id", handlers.DeleteForm(formRepo))
+	forms.DELETE("/:id", middleware.RequireAdmin, handlers.DeleteForm(formRepo))
 
 	forms.POST("/:id/duplicate", handlers.DuplicateForm(formRepo))
 	forms.POST("/:id/publish", handlers.PublishForm(formRepo))
 	forms.POST("/:id/close", handlers.CloseForm(formRepo))
 	forms.GET("/:id/versions", handlers.ListFormVersions(formRepo))
 	integrationHandlers := handlers.RegisterIntegrations(formRepo, integrationService)
-	forms.GET("/:id/integrations", integrationHandlers.List)
-	forms.POST("/:id/integrations", integrationHandlers.Save)
-	forms.PUT("/:id/integrations/:iid", integrationHandlers.Save)
-	forms.DELETE("/:id/integrations/:iid", integrationHandlers.Delete)
-	forms.POST("/:id/integrations/:iid/test", integrationHandlers.Test)
-	forms.GET("/:id/integrations/:iid/deliveries", integrationHandlers.Deliveries)
-	forms.POST("/:id/integrations/:iid/deliveries/:did/retry", integrationHandlers.Retry)
-	forms.POST("/:id/integrations/pipedrive/pipelines", integrationHandlers.Pipelines)
-	forms.POST("/:id/integrations/pipedrive/fields", integrationHandlers.PipedriveFields)
-	forms.POST("/:id/integrations/pipedrive/users", integrationHandlers.PipedriveUsers)
+	forms.GET("/:id/integrations", middleware.RequireAdmin, integrationHandlers.List)
+	forms.POST("/:id/integrations", middleware.RequireAdmin, integrationHandlers.Save)
+	forms.PUT("/:id/integrations/:iid", middleware.RequireAdmin, integrationHandlers.Save)
+	forms.DELETE("/:id/integrations/:iid", middleware.RequireAdmin, integrationHandlers.Delete)
+	forms.POST("/:id/integrations/:iid/test", middleware.RequireAdmin, integrationHandlers.Test)
+	forms.GET("/:id/integrations/:iid/deliveries", middleware.RequireAdmin, integrationHandlers.Deliveries)
+	forms.POST("/:id/integrations/:iid/deliveries/:did/retry", middleware.RequireAdmin, integrationHandlers.Retry)
+	forms.POST("/:id/integrations/pipedrive/pipelines", middleware.RequireAdmin, integrationHandlers.Pipelines)
+	forms.POST("/:id/integrations/pipedrive/fields", middleware.RequireAdmin, integrationHandlers.PipedriveFields)
+	forms.POST("/:id/integrations/pipedrive/users", middleware.RequireAdmin, integrationHandlers.PipedriveUsers)
 
 	forms.GET("/:id/responses", handlers.ListResponses(formRepo, responseRepo))
 	forms.GET("/:id/responses/:responseId", handlers.GetResponse(formRepo, responseRepo))
-	forms.DELETE("/:id/responses/:responseId", handlers.DeleteResponse(formRepo, responseRepo))
+	forms.DELETE("/:id/responses/:responseId", middleware.RequireAdmin, handlers.DeleteResponse(formRepo, responseRepo))
 
 	forms.GET("/:id/analytics", handlers.GetAnalytics(formRepo, analyticsRepo))
 
@@ -120,5 +157,4 @@ func main() {
 	r.POST("/public/forms/:id/responses", handlers.SubmitResponse(formRepo, responseRepo, integrationService.EnqueueResponse))
 	r.POST("/public/forms/:id/events", handlers.TrackEvent(formRepo, analyticsRepo))
 
-	r.Run(":" + cfg.Port)
 }

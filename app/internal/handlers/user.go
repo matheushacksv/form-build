@@ -51,7 +51,7 @@ func CreateUser(repo *repository.UserRepository) gin.HandlerFunc {
 			PasswordHash: hash,
 		}
 
-		if err := repo.Create(c.Request.Context(), user); err != nil {
+		if err := repo.CreateWithCompany(c.Request.Context(), user, user.Name); err != nil {
 			respondRepoError(c, "create user", err)
 			return
 		}
@@ -142,7 +142,7 @@ func DeleteUser(repo *repository.UserRepository) gin.HandlerFunc {
 		if !requireSelf(c) {
 			return
 		}
-		if err := repo.Delete(c.Request.Context(), c.Param("id")); err != nil {
+		if err := repo.Remove(c.Request.Context(), middleware.CompanyID(c), c.Param("id")); err != nil {
 			respondRepoError(c, "delete user", err)
 			return
 		}

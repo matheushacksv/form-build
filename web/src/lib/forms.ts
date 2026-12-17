@@ -68,7 +68,8 @@ export type FormStatus = 'draft' | 'published' | 'closed';
 
 export interface Form {
 	id: string;
-	owner_id: string;
+	owner_id: string | null;
+	company_id: string;
 	title: string;
 	description: string;
 	fields: Field[];
@@ -106,6 +107,7 @@ export interface FormVersion {
 }
 
 export interface FormSummary {
+	created_by: string;
 	id: string;
 	title: string;
 	description: string;

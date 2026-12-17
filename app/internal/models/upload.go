@@ -4,7 +4,7 @@ import "time"
 
 type Upload struct {
 	ID          string    `json:"id"`
-	OwnerID     string    `json:"-"`
+	OwnerID     *string   `json:"-"`
 	ObjectKey   string    `json:"-"`
 	ContentType string    `json:"content_type"`
 	Size        int64     `json:"size"`

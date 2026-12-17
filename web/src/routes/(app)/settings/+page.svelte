@@ -1,9 +1,14 @@
 <script lang="ts">
+	import { currentUser } from '#lib/team.ts';
+	const viewer = currentUser();
+	const admin = $derived(viewer()?.role === 'admin');
+
 	import { api } from '#lib/api.ts';
 	import { confirmDialog, toast } from '#lib/feedback.svelte.ts';
 	import { accountStatusText, connectError, tokenTail } from '#lib/integrations.ts';
 	import type { PipedriveAccount } from '#lib/integrations.ts';
 
+	import Team from '#lib/components/Team.svelte';
 	const path = '/me/integrations/pipedrive';
 	let account = $state<PipedriveAccount | null>(null);
 	let loading = $state(true);
@@ -20,6 +25,7 @@
 		'rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50';
 
 	$effect(() => {
+		if (!admin) return;
 		api<PipedriveAccount>(path)
 			.then((a) => (account = a))
 			.catch(() => (loadFailed = true))
@@ -70,74 +76,74 @@
 
 <main class="mx-auto max-w-3xl px-4 py-8">
 	<h1 class="text-2xl font-semibold">Configurações</h1>
-	<section class="mt-6 space-y-4">
-		<h2 class="text-xl font-semibold">Integrações</h2>
-		<div class="rounded-xl border border-gray-200 bg-white p-5">
-			<h3 class="font-semibold">Pipedrive</h3>
-			{#if loading}
-				<p class="mt-2 text-sm text-gray-500">Carregando…</p>
-			{:else if loadFailed}
-				<p class="mt-2 text-sm text-red-700">Não foi possível carregar agora. Tente de novo.</p>
-			{:else}
-				{#if account?.connected}
-					<p class="mt-2 text-sm font-medium text-green-700">{accountStatusText(account)}</p>
-					<p class="mt-0.5 text-xs text-gray-500">Token {tokenTail(account.token_last4)}</p>
-					{#if !replacing}
-						<div class="mt-4 flex flex-wrap gap-2">
-							<button type="button" class={btnSecondary} onclick={() => (replacing = true)}>
-								Trocar token
-							</button>
-							<button
-								type="button"
-								class="{btnSecondary} text-red-700"
-								disabled={busy}
-								onclick={disconnect}
-							>
-								Desconectar
-							</button>
-						</div>
-					{/if}
+	<Team />{#if admin}<section class="mt-6 space-y-4">
+			<h2 class="text-xl font-semibold">Integrações</h2>
+			<div class="rounded-xl border border-gray-200 bg-white p-5">
+				<h3 class="font-semibold">Pipedrive</h3>
+				{#if loading}
+					<p class="mt-2 text-sm text-gray-500">Carregando…</p>
+				{:else if loadFailed}
+					<p class="mt-2 text-sm text-red-700">Não foi possível carregar agora. Tente de novo.</p>
 				{:else}
-					<p class="mt-1 text-sm text-gray-500">
-						Conecte uma vez e use em todos os seus formulários.
-					</p>
-				{/if}
-				{#if showForm}
-					<form class="mt-4" onsubmit={connect}>
-						<label class="block text-sm font-medium">
-							Token da API
-							<input
-								class="mt-1 w-full rounded-lg border-gray-300 text-sm"
-								type="password"
-								autocomplete="off"
-								bind:value={token}
-							/>
-							<span class="mt-1 block text-xs font-normal text-gray-500">
-								Onde encontro? Pipedrive → Configurações pessoais → API
-							</span>
-						</label>
-						{#if error}<p class="mt-2 text-sm text-red-700">{error}</p>{/if}
-						<div class="mt-3 flex gap-2">
-							<button type="submit" class={btnPrimary} disabled={busy || !token.trim()}>
-								{busy ? 'Conectando…' : 'Conectar'}
-							</button>
-							{#if replacing}
+					{#if account?.connected}
+						<p class="mt-2 text-sm font-medium text-green-700">{accountStatusText(account)}</p>
+						<p class="mt-0.5 text-xs text-gray-500">Token {tokenTail(account.token_last4)}</p>
+						{#if !replacing}
+							<div class="mt-4 flex flex-wrap gap-2">
+								<button type="button" class={btnSecondary} onclick={() => (replacing = true)}>
+									Trocar token
+								</button>
 								<button
 									type="button"
-									class={btnSecondary}
-									onclick={() => {
-										replacing = false;
-										token = '';
-										error = '';
-									}}
+									class="{btnSecondary} text-red-700"
+									disabled={busy}
+									onclick={disconnect}
 								>
-									Cancelar
+									Desconectar
 								</button>
-							{/if}
-						</div>
-					</form>
+							</div>
+						{/if}
+					{:else}
+						<p class="mt-1 text-sm text-gray-500">
+							Conecte uma vez e use em todos os formulários da empresa.
+						</p>
+					{/if}
+					{#if showForm}
+						<form class="mt-4" onsubmit={connect}>
+							<label class="block text-sm font-medium">
+								Token da API
+								<input
+									class="mt-1 w-full rounded-lg border-gray-300 text-sm"
+									type="password"
+									autocomplete="off"
+									bind:value={token}
+								/>
+								<span class="mt-1 block text-xs font-normal text-gray-500">
+									Onde encontro? Pipedrive → Configurações pessoais → API
+								</span>
+							</label>
+							{#if error}<p class="mt-2 text-sm text-red-700">{error}</p>{/if}
+							<div class="mt-3 flex gap-2">
+								<button type="submit" class={btnPrimary} disabled={busy || !token.trim()}>
+									{busy ? 'Conectando…' : 'Conectar'}
+								</button>
+								{#if replacing}
+									<button
+										type="button"
+										class={btnSecondary}
+										onclick={() => {
+											replacing = false;
+											token = '';
+											error = '';
+										}}
+									>
+										Cancelar
+									</button>
+								{/if}
+							</div>
+						</form>
+					{/if}
 				{/if}
-			{/if}
-		</div>
-	</section>
+			</div>
+		</section>{/if}
 </main>

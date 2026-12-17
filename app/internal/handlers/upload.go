@@ -76,7 +76,7 @@ func CreateUpload(store *storage.Storage, uploads *repository.UploadRepository) 
 
 		ownerID := middleware.UserID(c)
 		up := &models.Upload{
-			OwnerID:     ownerID,
+			OwnerID:     &ownerID,
 			ObjectKey:   fmt.Sprintf("%s/%s.%s", ownerID, randomHex(16), ext),
 			ContentType: contentType,
 			Size:        header.Size,

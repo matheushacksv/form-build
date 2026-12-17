@@ -23,40 +23,41 @@ func TestDuplicate(t *testing.T) {
 	}
 	defer pool.Close()
 
-	var owner, other string
-	for i, dst := range []*string{&owner, &other} {
-		email := []string{"dup-a@test.invalid", "dup-b@test.invalid"}[i]
-		if err := pool.QueryRow(ctx, `INSERT INTO users (name, email, password_hash) VALUES ('t', $1, 'x') RETURNING id`, email).Scan(dst); err != nil {
-			t.Skipf("cannot seed users: %v", err)
+	var a, b models.User
+	for i, u := range []*models.User{&a, &b} {
+		u.Name = "t"
+		u.Email = []string{"dup-a@test.invalid", "dup-b@test.invalid"}[i]
+		if err := NewUserRepository(pool).CreateWithCompany(ctx, u, "test"); err != nil {
+			t.Fatal(err)
 		}
+		defer pool.Exec(ctx, "DELETE FROM companies WHERE id=$1", u.CompanyID) //nolint:errcheck
 	}
-	defer pool.Exec(ctx, `DELETE FROM users WHERE id IN ($1, $2)`, owner, other) //nolint:errcheck
-
+	owner := a.ID
 	repo := NewFormRepository(pool)
 	src := &models.Form{
-		OwnerID: owner, Title: "Original", Description: "d",
+		OwnerID: &owner, CompanyID: a.CompanyID, Title: "Original", Description: "d",
 		Fields:  []models.Field{{ID: "a", Type: models.FieldShortText, Label: "A"}},
 		Endings: []models.EndingVariant{},
 	}
 	if err := repo.Create(ctx, src); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.Publish(ctx, src.ID, owner); err != nil {
+	if _, err := repo.Publish(ctx, src.ID, a.CompanyID); err != nil {
 		t.Fatal(err)
 	}
 
-	cp, err := repo.Duplicate(ctx, src.ID, owner)
+	cp, err := repo.Duplicate(ctx, src.ID, a.CompanyID, owner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cp.ID == src.ID || cp.Title != "Cópia de Original" || cp.Description != "d" ||
-		len(cp.Fields) != 1 || cp.Status != models.FormDraft || cp.PublishedVersion != nil || cp.OwnerID != owner {
+		len(cp.Fields) != 1 || cp.Status != models.FormDraft || cp.PublishedVersion != nil || cp.OwnerID == nil || *cp.OwnerID != owner {
 		t.Fatalf("bad copy: %+v", cp)
 	}
-	if _, err := repo.Duplicate(ctx, src.ID, other); err != ErrNotFound {
+	if _, err := repo.Duplicate(ctx, src.ID, b.CompanyID, b.ID); err != ErrNotFound {
 		t.Fatalf("other owner: %v", err)
 	}
-	if _, err := repo.Duplicate(ctx, "not-a-uuid", owner); err != ErrNotFound {
+	if _, err := repo.Duplicate(ctx, "not-a-uuid", a.CompanyID, owner); err != ErrNotFound {
 		t.Fatalf("bad id: %v", err)
 	}
 }

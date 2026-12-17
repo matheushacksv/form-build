@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { currentUser } from '#lib/team.ts';
+	const viewer = currentUser();
+	const admin = $derived(viewer()?.role === 'admin');
+
 	import { confirmDialog, copyText, toast } from '#lib/feedback.svelte.ts';
 	import { tick } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
@@ -773,16 +777,16 @@
 					>
 						Funil
 					</button>
-					<button
-						role="tab"
-						aria-selected={tab === 'integrations'}
-						onclick={() => (tab = 'integrations')}
-						class="rounded-md px-3 py-1 {tab === 'integrations'
-							? 'bg-white shadow-sm'
-							: 'text-gray-600'}"
-					>
-						Integrações
-					</button>
+					{#if admin}<button
+							role="tab"
+							aria-selected={tab === 'integrations'}
+							onclick={() => (tab = 'integrations')}
+							class="rounded-md px-3 py-1 {tab === 'integrations'
+								? 'bg-white shadow-sm'
+								: 'text-gray-600'}"
+						>
+							Integrações
+						</button>{/if}
 				</div>
 
 				{#if problemCount > 0 && form.status !== 'closed'}
@@ -864,7 +868,7 @@
 			</p>
 		{/if}
 
-		{#if tab === 'integrations'}
+		{#if admin && tab === 'integrations'}
 			<IntegrationsTab formId={form.id} fields={cleanFields} />
 		{:else if tab === 'responses'}
 			<ResponsesTab {form} />

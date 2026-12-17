@@ -56,6 +56,15 @@ class Auth {
 		this.#save(res);
 	}
 
+	async acceptInvite(token: string, name: string, email: string, password: string) {
+		this.#save(
+			await api<LoginResponse>('/invites/accept', {
+				method: 'POST',
+				body: JSON.stringify({ token, name, email, password })
+			})
+		);
+	}
+
 	#save(res: Pick<LoginResponse, 'access_token' | 'expires_at'>) {
 		this.#session = { token: res.access_token, expiresAt: res.expires_at, renewedAt: Date.now() };
 		try {
@@ -76,7 +85,9 @@ class Auth {
 		const s = this.#session;
 		if (!this.token || !s || !needsRenewal(s, Date.now())) return Promise.resolve();
 		this.#renewing ??= api<LoginResponse>('/auth/refresh', { method: 'POST' })
-			.then((res) => this.#save(res))
+			.then((res) => {
+				if (this.#session === s) this.#save(res);
+			})
 			.catch(() => {})
 			.finally(() => (this.#renewing = null));
 		return this.#renewing;

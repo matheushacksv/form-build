@@ -32,7 +32,7 @@ type Service struct {
 }
 type Delivery struct {
 	ID, IntegrationID, ResponseID, Kind string
-	OwnerUserID                         string
+	CompanyID                           string
 	Attempts                            int
 	Config, Payload                     json.RawMessage
 	AssignedOwner                       *int64          // Pipedrive owner chosen on the first attempt; reused by retries
@@ -82,14 +82,14 @@ func (s *Service) ProcessOne(ctx context.Context) (bool, error) {
 	}
 	defer tx.Rollback(ctx)
 	var d Delivery
-	err = tx.QueryRow(ctx, `SELECT d.id::text,d.integration_id::text,r.id::text,i.kind,d.attempts,i.config,d.assigned_owner_id,f.owner_id::text,
+	err = tx.QueryRow(ctx, `SELECT d.id::text,d.integration_id::text,r.id::text,i.kind,d.attempts,i.config,d.assigned_owner_id,f.company_id::text,
 		jsonb_build_object('event','response.created','form',jsonb_build_object('id',f.id,'title',fv.title),'response',jsonb_build_object('id',r.id,'version',fv.version,'submitted_at',r.submitted_at,'answers',r.answers,'meta',r.meta,'fields',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',x->>'id','label',x->>'label','type',x->>'type','value',CASE
 			WHEN x->>'type'='single_choice' THEN coalesce((SELECT o->'label' FROM jsonb_array_elements(x->'options') o WHERE o->>'value'=r.answers->>(x->>'id') LIMIT 1),r.answers->(x->>'id'))
 			WHEN x->>'type'='multiple_choice' AND jsonb_typeof(r.answers->(x->>'id'))='array' THEN (SELECT jsonb_agg(coalesce((SELECT o->'label' FROM jsonb_array_elements(x->'options') o WHERE o->>'value'=a LIMIT 1),to_jsonb(a))) FROM jsonb_array_elements_text(r.answers->(x->>'id')) a)
 			ELSE r.answers->(x->>'id') END) ORDER BY ord),'[]'::jsonb) -- fields[].value carries option labels for choice questions; answers keep the raw option values.
 		FROM jsonb_array_elements(fv.fields) WITH ORDINALITY AS field(x,ord) WHERE x->>'type' <> 'page'))),r.tracking
 		FROM integration_deliveries d JOIN form_integrations i ON i.id=d.integration_id JOIN responses r ON r.id=d.response_id JOIN form_versions fv ON fv.id=r.version_id JOIN forms f ON f.id=fv.form_id
-		WHERE d.status='pending' AND d.response_id IS NOT NULL AND d.next_attempt_at<=now() ORDER BY d.next_attempt_at,d.created_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED`).Scan(&d.ID, &d.IntegrationID, &d.ResponseID, &d.Kind, &d.Attempts, &d.Config, &d.AssignedOwner, &d.OwnerUserID, &d.Payload, &d.Tracking)
+		WHERE d.status='pending' AND d.response_id IS NOT NULL AND d.next_attempt_at<=now() ORDER BY d.next_attempt_at,d.created_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED`).Scan(&d.ID, &d.IntegrationID, &d.ResponseID, &d.Kind, &d.Attempts, &d.Config, &d.AssignedOwner, &d.CompanyID, &d.Payload, &d.Tracking)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, nil
@@ -108,7 +108,7 @@ func (s *Service) ProcessOne(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	if d.Kind == "pipedrive" {
-		token, tokenErr := s.PipedriveToken(ctx, d.OwnerUserID)
+		token, tokenErr := s.PipedriveToken(ctx, d.CompanyID)
 		if tokenErr != nil && !errors.Is(tokenErr, pgx.ErrNoRows) {
 			return true, tokenErr
 		}

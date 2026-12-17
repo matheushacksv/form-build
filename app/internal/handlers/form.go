@@ -63,8 +63,10 @@ func CreateForm(repo *repository.FormRepository) gin.HandlerFunc {
 			return
 		}
 
+		uid := middleware.UserID(c)
 		form := &models.Form{
-			OwnerID:     middleware.UserID(c),
+			OwnerID:     &uid,
+			CompanyID:   middleware.CompanyID(c),
 			Title:       req.Title,
 			Description: req.Description,
 			Fields:      req.Fields,
@@ -90,7 +92,7 @@ func ListForms(repo *repository.FormRepository) gin.HandlerFunc {
 			return
 		}
 
-		forms, err := repo.ListByOwner(c.Request.Context(), middleware.UserID(c), limit, offset)
+		forms, err := repo.ListByCompany(c.Request.Context(), middleware.CompanyID(c), limit, offset)
 		if err != nil {
 			respondFormError(c, "list forms", err)
 			return
@@ -101,7 +103,7 @@ func ListForms(repo *repository.FormRepository) gin.HandlerFunc {
 
 func GetForm(repo *repository.FormRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		form, err := repo.Get(c.Request.Context(), c.Param("id"), middleware.UserID(c))
+		form, err := repo.Get(c.Request.Context(), c.Param("id"), middleware.CompanyID(c))
 		if err != nil {
 			respondFormError(c, "get form", err)
 			return
@@ -121,7 +123,7 @@ func UpdateForm(repo *repository.FormRepository) gin.HandlerFunc {
 
 		form, err := repo.Update(c.Request.Context(), &models.Form{
 			ID:          c.Param("id"),
-			OwnerID:     middleware.UserID(c),
+			CompanyID:   middleware.CompanyID(c),
 			Title:       req.Title,
 			Description: req.Description,
 			Fields:      req.Fields,
@@ -143,7 +145,7 @@ func UpdateForm(repo *repository.FormRepository) gin.HandlerFunc {
 // makes the form accept responses.
 func PublishForm(repo *repository.FormRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		form, err := repo.Publish(c.Request.Context(), c.Param("id"), middleware.UserID(c))
+		form, err := repo.Publish(c.Request.Context(), c.Param("id"), middleware.CompanyID(c))
 		if err != nil {
 			respondFormError(c, "publish form", err)
 			return
@@ -154,7 +156,7 @@ func PublishForm(repo *repository.FormRepository) gin.HandlerFunc {
 
 func CloseForm(repo *repository.FormRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		form, err := repo.Close(c.Request.Context(), c.Param("id"), middleware.UserID(c))
+		form, err := repo.Close(c.Request.Context(), c.Param("id"), middleware.CompanyID(c))
 		if err != nil {
 			respondFormError(c, "close form", err)
 			return
@@ -167,7 +169,7 @@ func CloseForm(repo *repository.FormRepository) gin.HandlerFunc {
 func ListFormVersions(repo *repository.FormRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ctx := c.Request.Context()
-		if _, err := repo.Get(ctx, c.Param("id"), middleware.UserID(c)); err != nil {
+		if _, err := repo.Get(ctx, c.Param("id"), middleware.CompanyID(c)); err != nil {
 			respondFormError(c, "list versions", err)
 			return
 		}
@@ -209,7 +211,7 @@ func GetPublicForm(repo *repository.FormRepository) gin.HandlerFunc {
 // DuplicateForm copies the working copy of an owned form into a new draft.
 func DuplicateForm(repo *repository.FormRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		form, err := repo.Duplicate(c.Request.Context(), c.Param("id"), middleware.UserID(c))
+		form, err := repo.Duplicate(c.Request.Context(), c.Param("id"), middleware.CompanyID(c), middleware.UserID(c))
 		if err != nil {
 			respondFormError(c, "duplicate form", err)
 			return
@@ -220,7 +222,7 @@ func DuplicateForm(repo *repository.FormRepository) gin.HandlerFunc {
 
 func DeleteForm(repo *repository.FormRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if err := repo.Delete(c.Request.Context(), c.Param("id"), middleware.UserID(c)); err != nil {
+		if err := repo.Delete(c.Request.Context(), c.Param("id"), middleware.CompanyID(c)); err != nil {
 			respondFormError(c, "delete form", err)
 			return
 		}
