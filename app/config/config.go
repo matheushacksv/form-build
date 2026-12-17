@@ -64,7 +64,9 @@ func Load() (*Config, error) {
 		return nil, errors.New("JWT_SECRET is required and must be at least 32 bytes")
 	}
 
-	cfg.JWTTTL = time.Hour
+	// Sessions renew themselves while the app is in use (POST /auth/refresh), so the
+	// TTL is how long someone may stay away before logging in again.
+	cfg.JWTTTL = 30 * 24 * time.Hour
 	if v := os.Getenv("JWT_TTL"); v != "" {
 		ttl, err := time.ParseDuration(v)
 		if err != nil || ttl <= 0 {

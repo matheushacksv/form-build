@@ -2,8 +2,11 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"form/internal/models"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -72,7 +75,10 @@ func (r *UserRepository) Update(ctx context.Context, id string, upd UserUpdate) 
 		`UPDATE users SET
 			name = COALESCE($2, name),
 			email = COALESCE($3, email),
-			password_hash = COALESCE($4, password_hash)
+			password_hash = COALESCE($4, password_hash),
+			-- A new password ends every older session (see middleware.RequireAuth).
+			tokens_valid_after = CASE WHEN $4::text IS NULL THEN tokens_valid_after
+				ELSE date_trunc('second', now()) END
 		WHERE id = $1
 		RETURNING `+userColumns,
 		id, upd.Name, upd.Email, upd.PasswordHash,
@@ -92,4 +98,21 @@ func (r *UserRepository) Delete(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// SessionCheck backs middleware.RequireAuth: when tokens stop being valid (zero if
+// never) and whether the user exists.
+func (r *UserRepository) SessionCheck(ctx context.Context, id string) (time.Time, bool, error) {
+	var after *time.Time
+	err := r.pool.QueryRow(ctx, `SELECT tokens_valid_after FROM users WHERE id = $1`, id).Scan(&after)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	if after == nil {
+		return time.Time{}, true, nil
+	}
+	return *after, true, nil
 }

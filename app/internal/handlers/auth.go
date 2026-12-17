@@ -45,18 +45,30 @@ func Login(repo *repository.UserRepository, tm *auth.TokenManager) gin.HandlerFu
 			return
 		}
 
-		token, exp, err := tm.Issue(user.ID)
-		if err != nil {
-			log.Printf("login: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{
-			"access_token": token,
-			"token_type":   "Bearer",
-			"expires_at":   exp,
-		})
+		respondSession(c, tm, user.ID, "login")
 	}
+}
+
+// Refresh trades a valid session for a fresh one, so an app in use never expires.
+// RequireAuth has already rejected expired, revoked and deleted-user tokens.
+func Refresh(tm *auth.TokenManager) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		respondSession(c, tm, middleware.UserID(c), "refresh")
+	}
+}
+
+func respondSession(c *gin.Context, tm *auth.TokenManager, userID, op string) {
+	token, exp, err := tm.Issue(userID)
+	if err != nil {
+		log.Printf("%s: %v", op, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"access_token": token,
+		"token_type":   "Bearer",
+		"expires_at":   exp,
+	})
 }
 
 func Me(repo *repository.UserRepository) gin.HandlerFunc {

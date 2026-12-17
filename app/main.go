@@ -63,10 +63,11 @@ func main() {
 	r.GET("/health", handlers.Health(pool))
 
 	tokens := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL)
-	requireAuth := middleware.RequireAuth(tokens)
+	requireAuth := middleware.RequireAuth(tokens, userRepo.SessionCheck)
 
 	r.POST("/auth/login", handlers.Login(userRepo, tokens))
 	r.GET("/auth/me", requireAuth, handlers.Me(userRepo))
+	r.POST("/auth/refresh", requireAuth, handlers.Refresh(tokens))
 	r.GET("/me/integrations/pipedrive", requireAuth, handlers.PipedriveConnection(integrationService))
 	r.PUT("/me/integrations/pipedrive", requireAuth, handlers.SavePipedriveConnection(integrationService))
 	r.DELETE("/me/integrations/pipedrive", requireAuth, handlers.DeletePipedriveConnection(integrationService))
@@ -79,7 +80,7 @@ func main() {
 
 	users := r.Group("/users", requireAuth)
 	users.GET("/:id", handlers.GetUser(userRepo))
-	users.PATCH("/:id", handlers.UpdateUser(userRepo))
+	users.PATCH("/:id", handlers.UpdateUser(userRepo, tokens))
 	users.DELETE("/:id", handlers.DeleteUser(userRepo))
 
 	forms := r.Group("/forms", requireAuth)

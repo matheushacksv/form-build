@@ -40,6 +40,13 @@ func (m *TokenManager) Issue(userID string) (string, time.Time, error) {
 
 // Parse validates signature, algorithm, issuer and expiry, and returns the user ID.
 func (m *TokenManager) Parse(tokenString string) (string, error) {
+	userID, _, err := m.ParseClaims(tokenString)
+	return userID, err
+}
+
+// ParseClaims is Parse plus the issue time, used to reject sessions older than a
+// password change.
+func (m *TokenManager) ParseClaims(tokenString string) (string, time.Time, error) {
 	claims := &jwt.RegisteredClaims{}
 	_, err := jwt.ParseWithClaims(
 		tokenString,
@@ -49,8 +56,8 @@ func (m *TokenManager) Parse(tokenString string) (string, error) {
 		jwt.WithIssuer(issuer),
 		jwt.WithExpirationRequired(),
 	)
-	if err != nil || claims.Subject == "" {
-		return "", ErrInvalidToken
+	if err != nil || claims.Subject == "" || claims.IssuedAt == nil {
+		return "", time.Time{}, ErrInvalidToken
 	}
-	return claims.Subject, nil
+	return claims.Subject, claims.IssuedAt.Time, nil
 }

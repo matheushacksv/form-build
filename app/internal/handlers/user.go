@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"form/internal/auth"
 	"form/internal/middleware"
 	"form/internal/models"
 	"form/internal/repository"
@@ -72,7 +73,9 @@ func GetUser(repo *repository.UserRepository) gin.HandlerFunc {
 	}
 }
 
-func UpdateUser(repo *repository.UserRepository) gin.HandlerFunc {
+// UpdateUser edits the caller's account. A password change ends every other session;
+// this one gets a fresh token in the response (access_token, expires_at).
+func UpdateUser(repo *repository.UserRepository, tm *auth.TokenManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !requireSelf(c) {
 			return
@@ -117,7 +120,20 @@ func UpdateUser(repo *repository.UserRepository) gin.HandlerFunc {
 			respondRepoError(c, "update user", err)
 			return
 		}
-		c.JSON(http.StatusOK, user)
+		if req.Password == nil {
+			c.JSON(http.StatusOK, user)
+			return
+		}
+		token, exp, err := tm.Issue(user.ID)
+		if err != nil {
+			log.Printf("update user: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"id": user.ID, "name": user.Name, "email": user.Email, "created_at": user.CreatedAt,
+			"access_token": token, "expires_at": exp,
+		})
 	}
 }
 

@@ -11,6 +11,27 @@
 	let { children }: LayoutProps = $props();
 	let user = $state<User | null>(null);
 
+	// Sessions renew themselves while the app is open or comes back to the screen, so
+	// people are not asked to log in again (only after ~30 days away).
+	$effect(() => {
+		const renew = () => void auth.renew();
+		const onVisible = () => {
+			if (document.visibilityState === 'visible') renew();
+		};
+		const onStorage = (e: StorageEvent) => {
+			if (e.key === 'auth' || e.key === null) auth.syncFromStorage();
+		};
+		renew();
+		const timer = setInterval(renew, 30 * 60 * 1000);
+		document.addEventListener('visibilitychange', onVisible);
+		window.addEventListener('storage', onStorage);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', onVisible);
+			window.removeEventListener('storage', onStorage);
+		};
+	});
+
 	// Every page in (app) requires a session.
 	$effect(() => {
 		if (!auth.isLoggedIn) {
