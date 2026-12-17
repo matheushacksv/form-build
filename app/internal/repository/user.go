@@ -65,31 +65,6 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*models.
 	return u, nil
 }
 
-func (r *UserRepository) List(ctx context.Context, limit, offset int) ([]models.User, error) {
-	rows, err := r.pool.Query(
-		ctx,
-		`SELECT `+userColumns+`
-		FROM users
-		ORDER BY created_at, id
-		LIMIT $1 OFFSET $2`,
-		limit, offset,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	users := []models.User{}
-	for rows.Next() {
-		var u models.User
-		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.PasswordHash, &u.CreatedAt); err != nil {
-			return nil, err
-		}
-		users = append(users, u)
-	}
-	return users, rows.Err()
-}
-
 func (r *UserRepository) Update(ctx context.Context, id string, upd UserUpdate) (*models.User, error) {
 	u := &models.User{}
 	err := r.pool.QueryRow(

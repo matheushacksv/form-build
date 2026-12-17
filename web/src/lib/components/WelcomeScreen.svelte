@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Welcome } from '#lib/design.ts';
 	import { assetUrl } from '#lib/ending.ts';
+	import FbIcon from './FbIcon.svelte';
 
 	// Screen before the first question; uses the theme variables set by ThemeFrame.
 	let {
@@ -12,19 +13,26 @@
 	let image = $derived(assetUrl(welcome.image_url));
 </script>
 
-<div class="text-center">
+<div class="flex flex-col items-center gap-5 text-center">
 	{#if image}
-		<img src={image} alt="" class="mx-auto mb-6 max-h-60 rounded-(--fb-radius) object-contain" />
+		<img src={image} alt="" class="max-h-60 rounded-(--fb-radius) object-contain" />
 	{/if}
-	<h1 class="text-2xl font-semibold break-words text-gray-900">{welcome.title || formTitle}</h1>
+	<h1
+		class="text-3xl leading-tight font-extrabold tracking-tight text-balance break-words text-(--fb-text) sm:text-4xl"
+	>
+		{welcome.title || formTitle}
+	</h1>
 	{#if welcome.message}
-		<p class="mt-2 break-words whitespace-pre-line text-gray-600">{welcome.message}</p>
+		<p class="leading-relaxed text-balance break-words whitespace-pre-line text-(--fb-muted)">
+			{welcome.message}
+		</p>
 	{/if}
 	<button
 		type="button"
 		onclick={onstart}
-		class="mt-6 rounded-(--fb-radius) bg-(--fb-primary) px-5 py-2.5 font-semibold text-(--fb-on-primary) hover:bg-(--fb-primary-hover) focus:ring-2 focus:ring-(--fb-primary) focus:ring-offset-2 focus:outline-none"
+		class="fb-cta mt-1 flex min-h-13 w-full items-center justify-between gap-3 rounded-(--fb-radius) bg-(--fb-primary) px-5 text-base font-semibold text-(--fb-on-primary) transition hover:bg-(--fb-primary-hover) active:scale-[0.99]"
 	>
 		{welcome.button_label || 'Começar'}
+		<FbIcon name="arrow-right" />
 	</button>
 </div>

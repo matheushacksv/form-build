@@ -2,10 +2,10 @@
 	import type { Snippet } from 'svelte';
 	import type { Theme } from '#lib/design.ts';
 	import { assetUrl } from '#lib/ending.ts';
-	import { isHexColor, loadFont, themeStyle } from '#lib/theme.ts';
+	import { loadFont, themeMode, themeStyle } from '#lib/theme.ts';
 
-	// Page background + form card, styled by the form theme (colors, font, radius,
-	// logo, cover). Sets the --fb-* CSS variables (see routes/layout.css) on its root.
+	// Page background (theme color glow + faint grid) and the glass card, styled by the
+	// form theme. Sets data-fb-mode and the --fb-* variables (see routes/layout.css).
 	let {
 		theme,
 		preview = false,
@@ -18,7 +18,7 @@
 	} = $props();
 
 	let style = $derived(themeStyle(theme));
-	let background = $derived(isHexColor(theme.background_color) ? theme.background_color : '');
+	let mode = $derived(themeMode(theme));
 	let logo = $derived(assetUrl(theme.logo_url));
 	let cover = $derived(assetUrl(theme.cover_url));
 
@@ -27,45 +27,41 @@
 	});
 </script>
 
-{#snippet card()}
-	<div class="overflow-hidden rounded-(--fb-card-radius) border border-gray-200 bg-white shadow-sm">
-		{#if cover}
-			<img src={cover} alt="" class="w-full object-cover {preview ? 'h-20' : 'h-40 sm:h-52'}" />
-		{/if}
-		<div class={preview ? 'p-6' : 'p-6 sm:p-8'}>
-			{@render children()}
-		</div>
-	</div>
-{/snippet}
-
-{#snippet logoImg()}
-	{#if logo}
-		<img
-			src={logo}
-			alt="Logo"
-			class="mx-auto mb-4 w-auto max-w-full object-contain {preview ? 'max-h-10' : 'max-h-16'}"
-		/>
-	{/if}
-{/snippet}
-
-{#if preview}
+<div
+	{style}
+	data-fb-mode={mode}
+	class="relative isolate flex flex-col items-center overflow-hidden bg-(--fb-bg) font-(family-name:--fb-font) {preview
+		? 'rounded-(--fb-card-radius) px-4 py-8'
+		: 'min-h-dvh justify-center px-4 py-10 sm:py-16'}"
+>
 	<div
-		{style}
-		class="rounded-(--fb-card-radius) bg-gray-50 p-3 font-(family-name:--fb-font)"
-		style:background-color={background || undefined}
-	>
-		{@render logoImg()}
-		{@render card()}
-	</div>
-{:else}
-	<main
-		{style}
-		class="min-h-screen bg-gray-50 px-4 py-10 font-(family-name:--fb-font)"
-		style:background-color={background || undefined}
-	>
-		<div class="mx-auto max-w-2xl">
-			{@render logoImg()}
-			{@render card()}
+		aria-hidden="true"
+		class="pointer-events-none absolute left-1/2 -z-10 -translate-x-1/2 rounded-full bg-(--fb-glow-bg) blur-[120px] {preview
+			? '-top-40 size-[420px]'
+			: '-top-1/4 size-[640px]'}"
+	></div>
+	<div
+		aria-hidden="true"
+		class="pointer-events-none absolute inset-0 -z-10 [background-image:linear-gradient(var(--fb-grid)_1px,transparent_1px),linear-gradient(90deg,var(--fb-grid)_1px,transparent_1px)] [background-size:48px_48px]"
+	></div>
+
+	<div class="flex w-full max-w-xl flex-col items-center gap-5">
+		{#if logo}
+			<img
+				src={logo}
+				alt="Logo"
+				class="w-auto max-w-[70%] object-contain {preview ? 'max-h-10' : 'max-h-14'}"
+			/>
+		{/if}
+		<div
+			class="w-full overflow-hidden rounded-(--fb-card-radius) border border-(--fb-card-line) bg-(--fb-card) shadow-2xl shadow-black/20 backdrop-blur-xl"
+		>
+			{#if cover}
+				<img src={cover} alt="" class="w-full object-cover {preview ? 'h-24' : 'h-40 sm:h-52'}" />
+			{/if}
+			<div class={preview ? 'p-6' : 'p-6 sm:p-9'}>
+				{@render children()}
+			</div>
 		</div>
-	</main>
-{/if}
+	</div>
+</div>

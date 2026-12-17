@@ -1,6 +1,7 @@
 <script lang="ts">
 	/* eslint-disable svelte/no-navigation-without-resolve -- every link here is an external http(s) URL set by the form author (checked by isHttpUrl) */
 	import { assetUrl, isHttpUrl, videoEmbed, type Ending } from '#lib/ending.ts';
+	import FbIcon from './FbIcon.svelte';
 
 	// Confirmation screen after submitting. In preview mode a redirect is described
 	// instead of followed.
@@ -35,11 +36,19 @@
 	});
 </script>
 
-<div class="text-center">
+{#snippet doneIcon()}
+	<div
+		class="grid size-14 place-items-center rounded-full bg-(--fb-primary-soft) text-(--fb-primary)"
+	>
+		<FbIcon name="check" class="size-7" />
+	</div>
+{/snippet}
+
+<div class="flex flex-col items-center gap-5 text-center">
 	{#if isRedirect}
 		{#if preview}
-			<p class="text-sm font-medium text-gray-900">Redirecionamento</p>
-			<p class="mt-2 text-sm break-all text-gray-600">
+			<p class="text-sm font-semibold text-(--fb-text)">Redirecionamento</p>
+			<p class="text-sm break-all text-(--fb-muted)">
 				{#if redirectUrl}
 					Depois de enviar, quem responde vai para
 					<a
@@ -55,8 +64,9 @@
 				{/if}
 			</p>
 		{:else}
-			<h1 class="text-xl font-semibold text-gray-900">Resposta enviada</h1>
-			<p class="mt-2 text-gray-600">
+			{@render doneIcon()}
+			<h1 class="text-2xl font-extrabold tracking-tight text-(--fb-text)">Resposta enviada</h1>
+			<p class="text-(--fb-muted)">
 				Redirecionando…
 				{#if redirectUrl}
 					<a href={redirectUrl} rel="noopener noreferrer" class="text-(--fb-primary) underline">
@@ -71,17 +81,25 @@
 				src={imageUrl}
 				alt=""
 				onerror={() => (imageBroken = true)}
-				class="mx-auto mb-6 max-h-72 rounded-lg object-contain"
+				class="max-h-72 rounded-(--fb-radius) object-contain"
 			/>
+		{:else}
+			{@render doneIcon()}
 		{/if}
 
-		<h1 class="text-xl font-semibold text-gray-900">{ending.title || 'Resposta enviada'}</h1>
-		<p class="mt-2 whitespace-pre-line text-gray-600">
+		<h1
+			class="text-2xl leading-tight font-extrabold tracking-tight text-balance text-(--fb-text) sm:text-3xl"
+		>
+			{ending.title || 'Resposta enviada'}
+		</h1>
+		<p class="leading-relaxed text-balance whitespace-pre-line text-(--fb-muted)">
 			{ending.message || `Obrigado por responder “${formTitle}”.`}
 		</p>
 
 		{#if video?.kind === 'iframe'}
-			<div class="mt-6 aspect-video w-full overflow-hidden rounded-lg bg-black">
+			<div
+				class="aspect-video w-full overflow-hidden rounded-(--fb-radius) border border-(--fb-card-line) bg-black"
+			>
 				<iframe
 					src={video.src}
 					title="Vídeo"
@@ -93,7 +111,11 @@
 			</div>
 		{:else if video?.kind === 'file'}
 			<!-- svelte-ignore a11y_media_has_caption -->
-			<video src={video.src} controls class="mt-6 w-full rounded-lg bg-black"></video>
+			<video
+				src={video.src}
+				controls
+				class="w-full rounded-(--fb-radius) border border-(--fb-card-line) bg-black"
+			></video>
 		{/if}
 
 		{#if ending.button_label && buttonUrl}
@@ -101,22 +123,21 @@
 				href={buttonUrl}
 				target="_blank"
 				rel="noopener noreferrer"
-				class="mt-6 inline-block rounded-(--fb-radius) bg-(--fb-primary) px-4 py-2 text-sm font-semibold text-(--fb-on-primary) hover:bg-(--fb-primary-hover)"
+				class="fb-cta flex min-h-13 w-full items-center justify-between gap-3 rounded-(--fb-radius) bg-(--fb-primary) px-5 text-base font-semibold text-(--fb-on-primary) transition hover:bg-(--fb-primary-hover)"
 			>
 				{ending.button_label}
+				<FbIcon name="arrow-right" />
 			</a>
 		{/if}
 
 		{#if onanother && !ending.hide_submit_another}
-			<div>
-				<button
-					type="button"
-					onclick={onanother}
-					class="mt-6 text-sm font-medium text-(--fb-primary) hover:text-(--fb-primary-hover)"
-				>
-					Enviar outra resposta
-				</button>
-			</div>
+			<button
+				type="button"
+				onclick={onanother}
+				class="text-sm font-medium text-(--fb-subtle) transition-colors hover:text-(--fb-text)"
+			>
+				Enviar outra resposta
+			</button>
 		{/if}
 	{/if}
 </div>

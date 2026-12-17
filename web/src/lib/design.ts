@@ -1,6 +1,10 @@
 // Presentation settings mirroring app/internal/models/theme.go and settings.go.
 
+export type ThemeMode = 'dark' | 'light';
+
 export interface Theme {
+	/** Missing means 'dark'. */
+	mode?: ThemeMode;
 	/** "#RRGGBB" */
 	primary_color?: string;
 	/** "#RRGGBB" */

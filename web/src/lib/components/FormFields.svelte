@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Answers } from '#lib/conditions.ts';
 	import type { Field } from '#lib/forms.ts';
+	import FbIcon from './FbIcon.svelte';
 	import PhoneInput from './PhoneInput.svelte';
 
 	// Renders answerable inputs for the visible fields. Shared by the builder preview
@@ -10,17 +11,34 @@
 		visible,
 		answers = $bindable(),
 		errors = {},
-		disabled = false
+		disabled = false,
+		large = false,
+		onpick
 	}: {
 		fields: Field[];
 		visible: Set<string>;
 		answers: Answers;
 		errors?: Record<string, string>;
 		disabled?: boolean;
+		/** The only question on screen: bigger title. */
+		large?: boolean;
+		/** A choice option was clicked with the pointer (for auto-advance). */
+		onpick?: (fieldId: string) => void;
 	} = $props();
 
-	const inputClass =
-		'mt-1 w-full rounded-(--fb-radius) border-gray-300 focus:border-(--fb-primary) focus:ring-(--fb-primary) disabled:bg-gray-50';
+	const fieldBase =
+		'mt-3 block min-h-12 w-full rounded-(--fb-radius) border bg-(--fb-field) px-4 py-3 text-base text-(--fb-text) shadow-none transition placeholder:text-(--fb-subtle) hover:border-(--fb-field-hover) focus:border-(--fb-primary) focus:ring-2 focus:ring-(--fb-primary-ring) focus:outline-none disabled:opacity-60';
+	const inputClassFor = (err: string | undefined) =>
+		`${fieldBase} ${err ? 'border-(--fb-error-line)' : 'border-(--fb-field-line)'}`;
+
+	// Choice options are cards; the native input stays (visually hidden) for keyboard and screen readers.
+	const optionClass =
+		'group flex cursor-pointer items-center gap-3 rounded-(--fb-radius) border border-(--fb-field-line) bg-(--fb-field) px-4 py-3.5 transition hover:border-(--fb-field-hover) hover:bg-(--fb-option-hover) has-checked:border-(--fb-primary) has-checked:bg-(--fb-primary-soft) has-checked:ring-1 has-checked:ring-(--fb-primary-ring) has-focus-visible:ring-2 has-focus-visible:ring-(--fb-primary-ring) has-disabled:cursor-not-allowed has-disabled:opacity-60';
+	const boxClass =
+		'grid size-5 shrink-0 place-items-center rounded-md border-2 border-(--fb-field-line) text-(--fb-on-primary) transition group-has-checked:border-(--fb-primary) group-has-checked:bg-(--fb-primary)';
+
+	// Arrow keys also change a radio group; only a pick with the pointer may auto-advance.
+	let lastKeyAt = 0;
 
 	function toggleMulti(id: string, value: string, checked: boolean) {
 		const current = (answers[id] as string[] | undefined) ?? [];
@@ -28,45 +46,76 @@
 	}
 </script>
 
-<div class="space-y-6">
+{#snippet required(f: Field)}
+	{#if f.required}<span aria-hidden="true" class="text-(--fb-primary)"> *</span><span
+			class="sr-only"
+		>
+			(obrigatória)
+		</span>{/if}
+{/snippet}
+
+{#snippet checkBox()}
+	<span class={boxClass}>
+		<FbIcon name="check" class="size-3.5 opacity-0 transition group-has-checked:opacity-100" />
+	</span>
+{/snippet}
+
+<div class="flex flex-col gap-7">
 	{#each fields as f, fi (fi)}
 		{#if visible.has(f.id)}
 			{@const err = errors[f.id]}
 			{@const inputId = `q-${f.id}`}
+			{@const errId = `${inputId}-erro`}
+			{@const inputClass = inputClassFor(err)}
+			{@const labelClass = large
+				? 'block text-xl leading-snug font-bold tracking-tight text-balance text-(--fb-text) sm:text-2xl'
+				: 'block text-[15px] font-semibold text-(--fb-text)'}
 			<div>
 				{#if f.type === 'checkbox'}
-					<label class="flex items-center gap-2 text-gray-800">
+					<label class={optionClass}>
 						<input
 							id={inputId}
 							type="checkbox"
 							{disabled}
 							checked={answers[f.id] === true}
 							onchange={(e) => (answers[f.id] = e.currentTarget.checked)}
-							class="rounded border-gray-300 text-(--fb-primary)"
+							aria-invalid={err ? true : undefined}
+							aria-describedby={err ? errId : undefined}
+							class="sr-only"
 						/>
-						{f.label}{#if f.required}<span class="text-red-600"> *</span>{/if}
+						{@render checkBox()}
+						<span class="min-w-0 flex-1 text-[15px] font-medium text-(--fb-text)">
+							{f.label}{@render required(f)}
+						</span>
 					</label>
 				{:else}
 					<label
 						for={f.type === 'single_choice' || f.type === 'multiple_choice' ? undefined : inputId}
-						class="block font-medium text-gray-800"
+						id="{inputId}-rotulo"
+						class={labelClass}
 					>
-						{f.label || 'Pergunta sem texto'}{#if f.required}<span class="text-red-600">
-								*
-							</span>{/if}
+						{f.label || 'Pergunta sem texto'}{@render required(f)}
 					</label>
 				{/if}
-				{#if f.description}<p class="text-sm text-gray-500">{f.description}</p>{/if}
+				{#if f.description}
+					<p class="mt-1.5 text-sm leading-relaxed whitespace-pre-line text-(--fb-muted)">
+						{f.description}
+					</p>
+				{/if}
 
 				{#if f.type === 'short_text' || f.type === 'email'}
 					<input
 						id={inputId}
 						type={f.type === 'email' ? 'email' : 'text'}
+						inputmode={f.type === 'email' ? 'email' : undefined}
+						autocapitalize={f.type === 'email' ? 'off' : undefined}
 						{disabled}
 						placeholder={f.placeholder}
 						maxlength={f.max_length}
 						value={(answers[f.id] as string) ?? ''}
 						oninput={(e) => (answers[f.id] = e.currentTarget.value)}
+						aria-invalid={err ? true : undefined}
+						aria-describedby={err ? errId : undefined}
 						class={inputClass}
 					/>
 				{:else if f.type === 'phone'}
@@ -87,11 +136,14 @@
 						maxlength={f.max_length}
 						value={(answers[f.id] as string) ?? ''}
 						oninput={(e) => (answers[f.id] = e.currentTarget.value)}
-						class={inputClass}></textarea>
+						aria-invalid={err ? true : undefined}
+						aria-describedby={err ? errId : undefined}
+						class="{inputClass} resize-y"></textarea>
 				{:else if f.type === 'number'}
 					<input
 						id={inputId}
 						type="number"
+						inputmode="decimal"
 						step="any"
 						{disabled}
 						min={f.min}
@@ -101,6 +153,8 @@
 						oninput={(e) =>
 							(answers[f.id] =
 								e.currentTarget.value === '' ? undefined : e.currentTarget.valueAsNumber)}
+						aria-invalid={err ? true : undefined}
+						aria-describedby={err ? errId : undefined}
 						class={inputClass}
 					/>
 				{:else if f.type === 'date'}
@@ -110,42 +164,72 @@
 						{disabled}
 						value={(answers[f.id] as string) ?? ''}
 						oninput={(e) => (answers[f.id] = e.currentTarget.value)}
+						aria-invalid={err ? true : undefined}
+						aria-describedby={err ? errId : undefined}
 						class={inputClass}
 					/>
 				{:else if f.type === 'single_choice'}
-					<div class="mt-1 space-y-1" role="radiogroup" aria-label={f.label}>
+					<div
+						class="mt-3 flex flex-col gap-2.5"
+						role="radiogroup"
+						aria-labelledby="{inputId}-rotulo"
+						aria-describedby={err ? errId : undefined}
+					>
 						{#each f.options ?? [] as o (o.value)}
-							<label class="flex items-center gap-2 text-gray-700">
+							<label class={optionClass}>
 								<input
 									type="radio"
 									name={inputId}
 									{disabled}
 									checked={answers[f.id] === o.value}
-									onchange={() => (answers[f.id] = o.value)}
-									class="border-gray-300 text-(--fb-primary)"
+									onkeydown={() => (lastKeyAt = Date.now())}
+									onchange={() => {
+										answers[f.id] = o.value;
+										if (Date.now() - lastKeyAt > 150) onpick?.(f.id);
+									}}
+									class="sr-only"
 								/>
-								{o.label}
+								<span
+									class="grid size-5 shrink-0 place-items-center rounded-full border-2 border-(--fb-field-line) transition group-has-checked:border-(--fb-primary)"
+								>
+									<span
+										class="size-2.5 scale-0 rounded-full bg-(--fb-primary) transition group-has-checked:scale-100"
+									></span>
+								</span>
+								<span class="min-w-0 flex-1 text-[15px] font-medium text-(--fb-text)">
+									{o.label}
+								</span>
 							</label>
 						{/each}
 					</div>
 				{:else if f.type === 'multiple_choice'}
-					<div class="mt-1 space-y-1" role="group" aria-label={f.label}>
+					<div
+						class="mt-3 flex flex-col gap-2.5"
+						role="group"
+						aria-labelledby="{inputId}-rotulo"
+						aria-describedby={err ? errId : undefined}
+					>
 						{#each f.options ?? [] as o (o.value)}
-							<label class="flex items-center gap-2 text-gray-700">
+							<label class={optionClass}>
 								<input
 									type="checkbox"
 									{disabled}
 									checked={((answers[f.id] as string[] | undefined) ?? []).includes(o.value)}
 									onchange={(e) => toggleMulti(f.id, o.value, e.currentTarget.checked)}
-									class="rounded border-gray-300 text-(--fb-primary)"
+									class="sr-only"
 								/>
-								{o.label}
+								{@render checkBox()}
+								<span class="min-w-0 flex-1 text-[15px] font-medium text-(--fb-text)">
+									{o.label}
+								</span>
 							</label>
 						{/each}
 					</div>
 				{/if}
 
-				{#if err}<p class="mt-1 text-sm text-red-600" role="alert">{err}</p>{/if}
+				{#if err}
+					<p id={errId} class="mt-2 text-sm text-(--fb-error)" role="alert">{err}</p>
+				{/if}
 			</div>
 		{/if}
 	{/each}

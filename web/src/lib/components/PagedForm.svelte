@@ -1,15 +1,19 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
+	import { fly } from 'svelte/transition';
 	import { visibleFieldIds, visiblePages, type Answers } from '#lib/conditions.ts';
 	import type { Settings } from '#lib/design.ts';
 	import type { Field } from '#lib/forms.ts';
 	import { clientErrors } from '#lib/responses.ts';
 	import { buildSteps } from '#lib/steps.ts';
+	import FbIcon from './FbIcon.svelte';
 	import FormFields from './FormFields.svelte';
 
 	// Walks a (possibly multi-page) form one page at a time. Hidden pages are skipped
 	// as answers change. Without onsubmit it is a preview and has no submit button.
 	let {
+		intro,
+		autofocus = false,
 		fields,
 		settings = {},
 		answers = $bindable(),
@@ -18,6 +22,10 @@
 		submitting = false,
 		onsubmit
 	}: {
+		/** Title block, shown above the first step only. */
+		intro?: Snippet;
+		/** Focus the first input on mount (the user just pressed a start button). */
+		autofocus?: boolean;
 		fields: Field[];
 		settings?: Settings;
 		answers: Answers;
@@ -63,14 +71,20 @@
 	let topEl: HTMLDivElement | undefined = $state();
 	let stepEl: HTMLDivElement | undefined = $state();
 
+	function focusFirst() {
+		// Scoped to this form: the builder may render other inputs on the same page.
+		void tick().then(() =>
+			stepEl
+				?.querySelector<HTMLElement>('input:not([type=hidden]), textarea, select')
+				?.focus({ preventScroll: true })
+		);
+	}
+
 	function goTo(i: number) {
 		currentKey = pages[i]?.key ?? null;
 		pageErrors = {};
 		topEl?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-		// Scoped to this form: the builder may render other inputs on the same page.
-		void tick().then(() =>
-			stepEl?.querySelector<HTMLElement>('input:not([type=hidden]), textarea, select')?.focus()
-		);
+		focusFirst();
 	}
 
 	// When the parent reports errors, remember the answers and show the first page with one.
@@ -86,7 +100,26 @@
 		});
 	});
 
+	$effect(() => {
+		if (untrack(() => autofocus)) focusFirst();
+	});
+
+	// One question per screen: picking a single-choice option with the mouse moves on.
+	let autoAdvance: ReturnType<typeof setTimeout> | undefined;
+	function picked(id: string) {
+		const only = current?.questions.length === 1 ? current.questions[0] : undefined;
+		if (!onePerScreen || isLast || only?.type !== 'single_choice' || only.id !== id) return;
+		clearTimeout(autoAdvance);
+		autoAdvance = setTimeout(next, 280);
+	}
+	$effect(() => () => clearTimeout(autoAdvance));
+
+	const reduceMotion =
+		typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	let progress = $derived(Math.round(((index + 1) / Math.max(pages.length, 1)) * 100));
+
 	function next() {
+		clearTimeout(autoAdvance);
 		if (!current) return;
 		const ids = new Set(current.questions.map((q) => q.id));
 		const missing = Object.fromEntries(
@@ -119,73 +152,99 @@
 <div bind:this={topEl} class="scroll-mt-24"></div>
 
 {#if pages.length === 0}
-	<p class="text-gray-500">Adicione perguntas para ver o formulário.</p>
+	{@render intro?.()}
+	<p class="text-(--fb-muted)">Adicione perguntas para ver o formulário.</p>
 {:else if current}
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<form onsubmit={handleSubmit} onkeydown={handleKeydown} novalidate>
+	<form onsubmit={handleSubmit} onkeydown={handleKeydown} novalidate class="flex flex-col gap-8">
 		{#if pages.length > 1 && !settings.hide_progress}
-			<div class="mb-6">
-				<div class="mb-1 flex justify-between text-xs text-gray-500">
+			<div class="flex flex-col gap-2">
+				<div class="flex items-center justify-between text-xs text-(--fb-muted)">
 					<span>{onePerScreen ? 'Pergunta' : 'Etapa'} {index + 1} de {pages.length}</span>
+					<span>{progress}%</span>
 				</div>
-				<div class="h-1.5 overflow-hidden rounded-full bg-gray-100">
+				<div
+					class="h-1.5 overflow-hidden rounded-full bg-(--fb-track)"
+					role="progressbar"
+					aria-label="Progresso"
+					aria-valuemin={0}
+					aria-valuemax={100}
+					aria-valuenow={progress}
+				>
 					<div
-						class="h-full rounded-(--fb-radius) bg-(--fb-primary) transition-all"
-						style="width: {((index + 1) / pages.length) * 100}%"
+						class="h-full rounded-full bg-(--fb-primary) transition-[width] duration-500 ease-out"
+						style="width: {progress}%"
 					></div>
 				</div>
 			</div>
 		{/if}
 
-		{#if current.marker && (current.marker.label || current.marker.description)}
-			<div class="mb-6">
-				{#if current.marker.label}
-					<h2 class="text-lg font-semibold text-gray-900">{current.marker.label}</h2>
+		{#key current.key}
+			<div
+				bind:this={stepEl}
+				in:fly={{ y: 14, duration: reduceMotion ? 0 : 250 }}
+				class="flex flex-col gap-6"
+			>
+				{#if index === 0}{@render intro?.()}{/if}
+
+				{#if current.marker && (current.marker.label || current.marker.description)}
+					<div>
+						{#if current.marker.label}
+							<h2 class="text-xl font-bold tracking-tight text-(--fb-text)">
+								{current.marker.label}
+							</h2>
+						{/if}
+						{#if current.marker.description}
+							<p class="mt-1.5 leading-relaxed whitespace-pre-line text-(--fb-muted)">
+								{current.marker.description}
+							</p>
+						{/if}
+					</div>
 				{/if}
-				{#if current.marker.description}
-					<p class="mt-1 whitespace-pre-line text-gray-600">{current.marker.description}</p>
-				{/if}
+
+				<FormFields
+					fields={current.questions}
+					{visible}
+					bind:answers
+					errors={shownErrors}
+					{disabled}
+					large={onePerScreen && current.questions.length === 1}
+					onpick={picked}
+				/>
 			</div>
-		{/if}
+		{/key}
 
-		<div bind:this={stepEl}>
-			<FormFields
-				fields={current.questions}
-				{visible}
-				bind:answers
-				errors={shownErrors}
-				{disabled}
-			/>
-		</div>
-
-		<div class="mt-8 flex items-center gap-3">
-			{#if index > 0}
-				<button
-					type="button"
-					onclick={() => goTo(index - 1)}
-					disabled={submitting}
-					class="rounded-(--fb-radius) border border-gray-300 px-4 py-2.5 text-sm hover:bg-gray-50 disabled:opacity-50"
-				>
-					{backLabel}
-				</button>
-			{/if}
+		<div class="flex flex-col gap-3">
 			{#if !isLast}
 				<button
 					type="submit"
-					class="rounded-(--fb-radius) bg-(--fb-primary) px-4 py-2.5 font-semibold text-(--fb-on-primary) hover:bg-(--fb-primary-hover)"
+					class="flex min-h-13 w-full items-center justify-between gap-3 rounded-(--fb-radius) bg-(--fb-primary) px-5 text-base font-semibold text-(--fb-on-primary) shadow-[0_8px_24px_-12px_var(--fb-glow)] transition hover:bg-(--fb-primary-hover) active:scale-[0.99]"
 				>
 					{nextLabel}
+					<FbIcon name="arrow-right" />
 				</button>
 			{:else if onsubmit}
 				<button
 					type="submit"
 					disabled={submitting}
-					class="rounded-(--fb-radius) bg-(--fb-primary) px-4 py-2.5 font-semibold text-(--fb-on-primary) hover:bg-(--fb-primary-hover) disabled:opacity-50"
+					class="fb-cta flex min-h-13 w-full items-center justify-between gap-3 rounded-(--fb-radius) bg-(--fb-primary) px-5 text-base font-semibold text-(--fb-on-primary) transition hover:bg-(--fb-primary-hover) active:scale-[0.99] disabled:opacity-60"
 				>
 					{submitting ? 'Enviando…' : submitLabel}
+					<FbIcon name="arrow-right" />
 				</button>
 			{:else}
-				<span class="text-sm text-gray-400">Fim do formulário</span>
+				<p class="text-center text-sm text-(--fb-subtle)">Fim do formulário</p>
+			{/if}
+			{#if index > 0}
+				<button
+					type="button"
+					onclick={() => goTo(index - 1)}
+					disabled={submitting}
+					class="mx-auto inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-(--fb-subtle) transition-colors hover:text-(--fb-text) disabled:opacity-50"
+				>
+					<FbIcon name="arrow-left" class="size-4" />
+					{backLabel}
+				</button>
 			{/if}
 		</div>
 	</form>

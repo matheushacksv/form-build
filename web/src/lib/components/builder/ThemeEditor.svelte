@@ -2,7 +2,9 @@
 	import type { Theme } from '#lib/design.ts';
 	import {
 		FONTS,
+		MODES,
 		RADII,
+		themeMode,
 		colorHint,
 		isHexColor,
 		loadFont,
@@ -25,8 +27,11 @@
 		for (const f of FONTS) void loadFont(f.id);
 	});
 
+	let mode = $derived(themeMode(theme));
+
 	let isDefault = $derived(
-		!theme.primary_color &&
+		!theme.mode &&
+			!theme.primary_color &&
 			!theme.background_color &&
 			!theme.font &&
 			!theme.radius &&
@@ -91,9 +96,43 @@
 		</button>
 	</div>
 
+	<fieldset>
+		<legend class="text-sm text-gray-700">Estilo</legend>
+		<div class="mt-1 grid grid-cols-2 gap-2">
+			{#each MODES as m (m.id)}
+				<label
+					class="flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm {mode ===
+					m.id
+						? 'border-brand-500 bg-brand-50 text-brand-800'
+						: 'border-gray-300 text-gray-700 hover:border-brand-300'}"
+				>
+					<input
+						type="radio"
+						name="theme-mode"
+						value={m.id}
+						checked={mode === m.id}
+						onchange={() => (theme.mode = m.id === 'dark' ? undefined : m.id)}
+						class="sr-only"
+					/>
+					<span
+						aria-hidden="true"
+						class="size-5 rounded-full border border-gray-300 {m.id === 'dark'
+							? 'bg-[#050807]'
+							: 'bg-[#f5f5f3]'}"
+					></span>
+					{m.label}
+				</label>
+			{/each}
+		</div>
+	</fieldset>
+
 	<div class="grid gap-4 sm:grid-cols-2">
 		{@render colorField('Cor principal', 'primary_color', '#17b867')}
-		{@render colorField('Cor de fundo', 'background_color', '#f5f5f3')}
+		{@render colorField(
+			'Cor de fundo',
+			'background_color',
+			mode === 'dark' ? '#050807' : '#f5f5f3'
+		)}
 	</div>
 
 	<label class="block text-sm text-gray-700">

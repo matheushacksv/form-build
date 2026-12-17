@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { ApiError, api } from '#lib/api.ts';
 	import FormRunner from '#lib/components/FormRunner.svelte';
+	import ThemeFrame from '#lib/components/ThemeFrame.svelte';
 	import type { Stage } from '#lib/runner.ts';
 	import type { Answers } from '#lib/conditions.ts';
 	import { hiddenAnswersFromUrl } from '#lib/pipe.ts';
@@ -107,15 +108,11 @@
 		/>
 	{/key}
 {:else}
-	<main class="min-h-screen bg-gray-50 px-4 py-10">
-		<div class="mx-auto max-w-2xl">
-			{#if loadError}
-				<div class="rounded-xl border border-gray-200 bg-white p-8 text-center shadow-sm">
-					<p class="text-gray-700">{loadError}</p>
-				</div>
-			{:else}
-				<p class="text-center text-gray-500">Carregando…</p>
-			{/if}
-		</div>
-	</main>
+	<ThemeFrame theme={{}}>
+		{#if loadError}
+			<p role="alert" class="text-center text-(--fb-muted)">{loadError}</p>
+		{:else}
+			<p class="text-center text-(--fb-subtle)">Carregando…</p>
+		{/if}
+	</ThemeFrame>
 {/if}

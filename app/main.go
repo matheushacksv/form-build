@@ -71,7 +71,6 @@ func main() {
 	}
 
 	users := r.Group("/users", requireAuth)
-	users.GET("", handlers.ListUsers(userRepo))
 	users.GET("/:id", handlers.GetUser(userRepo))
 	users.PATCH("/:id", handlers.UpdateUser(userRepo))
 	users.DELETE("/:id", handlers.DeleteUser(userRepo))

@@ -34,6 +34,9 @@
 		onrestart?: () => void;
 	} = $props();
 
+	// After "Começar" the first question gets focus, so typing and Enter work right away.
+	let started = $state(false);
+
 	// Placeholders like {nome} are filled from the current answers.
 	let fields = $derived(pipeFields(form.fields, answers));
 	let ending = $derived(
@@ -41,31 +44,46 @@
 	);
 </script>
 
+{#snippet intro()}
+	<header class="mb-8">
+		<h1
+			class="{preview
+				? 'text-2xl'
+				: 'text-2xl sm:text-3xl'} leading-tight font-extrabold tracking-tight text-balance break-words text-(--fb-text)"
+		>
+			{form.title || 'Sem título'}
+		</h1>
+		{#if form.description}
+			<p class="mt-3 leading-relaxed whitespace-pre-line text-(--fb-muted)">{form.description}</p>
+		{/if}
+	</header>
+{/snippet}
+
 <ThemeFrame theme={form.theme} {preview}>
 	{#if stage === 'welcome'}
 		<WelcomeScreen
 			welcome={form.welcome}
 			formTitle={form.title || 'Sem título'}
-			onstart={() => (stage = 'form')}
+			onstart={() => {
+				started = true;
+				stage = 'form';
+			}}
 		/>
 	{:else if stage === 'ending'}
 		<EndingScreen {ending} formTitle={form.title || 'Sem título'} {preview} onanother={onrestart} />
 	{:else}
-		<h1 class="{preview ? 'text-xl' : 'text-2xl'} font-semibold text-gray-900">
-			{form.title || 'Sem título'}
-		</h1>
-		{#if form.description}
-			<p class="mt-2 whitespace-pre-line text-gray-600">{form.description}</p>
-		{/if}
-		<p class="mt-4 mb-8 text-sm text-gray-500"><span class="text-red-600">*</span> Obrigatória</p>
-
 		{#if generalError}
-			<p role="alert" class="mb-6 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+			<p
+				role="alert"
+				class="mb-6 rounded-(--fb-radius) border border-(--fb-error-line) bg-(--fb-error-soft) px-4 py-3 text-sm text-(--fb-error)"
+			>
 				{generalError}
 			</p>
 		{/if}
 
 		<PagedForm
+			{intro}
+			autofocus={started}
 			{fields}
 			settings={form.settings}
 			bind:answers

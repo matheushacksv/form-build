@@ -1,7 +1,15 @@
 // Look of the public form: fonts, radius presets and the CSS variables
 // (see routes/layout.css). Mirrors app/internal/models/theme.go.
 
-import type { Theme } from './design.ts';
+import type { Theme, ThemeMode } from './design.ts';
+
+export const MODES: { id: ThemeMode; label: string }[] = [
+	{ id: 'dark', label: 'Escuro' },
+	{ id: 'light', label: 'Claro' }
+];
+
+/** Mode with the default applied. */
+export const themeMode = (theme: Theme): ThemeMode => (theme.mode === 'light' ? 'light' : 'dark');
 
 export interface FontOption {
 	/** Value stored in Theme.font; keep in sync with ThemeFonts in Go. */
@@ -130,6 +138,7 @@ export function themeStyle(theme: Theme): string {
 			`--fb-on-primary:${onColor(theme.primary_color)}`
 		);
 	}
+	if (isHexColor(theme.background_color)) out.push(`--fb-bg:${theme.background_color}`);
 	const radius = findRadius(theme.radius);
 	if (radius) out.push(`--fb-radius:${radius.radius}`, `--fb-card-radius:${radius.card}`);
 	const font = findFont(theme.font);
@@ -145,6 +154,7 @@ export const colorHint = (v: string | undefined): string =>
 const PROBLEM_TEXT: Record<string, string> = {
 	'theme.primary_color': 'Cor principal inválida: use o formato #RRGGBB.',
 	'theme.background_color': 'Cor de fundo inválida: use o formato #RRGGBB.',
+	'theme.mode': 'Estilo inválido.',
 	'theme.font': 'Fonte inválida.',
 	'theme.radius': 'Arredondamento inválido.',
 	'theme.logo_url': 'Logo inválido: envie um arquivo ou use um endereço completo (https://).',

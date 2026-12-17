@@ -12,6 +12,9 @@ var ThemeFonts = []string{"inter", "nunito", "lora", "merriweather", "playfair-d
 // ThemeRadii are the accepted Theme.Radius values (empty means the default).
 var ThemeRadii = []string{"none", "small", "medium", "large"}
 
+// ThemeModes are the accepted Theme.Mode values; empty means "dark".
+var ThemeModes = []string{"dark", "light"}
+
 const (
 	maxWelcomeTitle   = 200
 	maxWelcomeMessage = 5000
@@ -22,6 +25,7 @@ var hexColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // Theme customizes how the public form looks. The zero value is the default look.
 type Theme struct {
+	Mode            string `json:"mode,omitempty"`             // "dark" (default) or "light"
 	PrimaryColor    string `json:"primary_color,omitempty"`    // "#RRGGBB"
 	BackgroundColor string `json:"background_color,omitempty"` // "#RRGGBB"
 	Font            string `json:"font,omitempty"`             // one of a fixed list
@@ -52,6 +56,9 @@ func ValidateTheme(t Theme) []string {
 		if c.value != "" && !hexColorPattern.MatchString(c.value) {
 			add(c.field, "must be a color like #RRGGBB")
 		}
+	}
+	if t.Mode != "" && !contains(ThemeModes, t.Mode) {
+		add("mode", "unknown mode %q", t.Mode)
 	}
 	if t.Font != "" && !contains(ThemeFonts, t.Font) {
 		add("font", "unknown font %q", t.Font)

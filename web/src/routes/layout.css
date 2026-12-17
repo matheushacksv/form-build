@@ -52,16 +52,83 @@
 }
 
 /*
- * Theme contract for the public form (and its preview). ThemeFrame sets these on
- * its root from the form theme; components read them through Tailwind arbitrary
- * values, e.g. bg-(--fb-primary) text-(--fb-on-primary) rounded-(--fb-radius).
- * Defaults are the brand: green button with white text, 10px fields, 14px card.
+ * Theme contract for the public form (and its preview). ThemeFrame sets data-fb-mode
+ * and the --fb-primary/radius/font overrides on its root; components read the variables
+ * through Tailwind arbitrary values, e.g. bg-(--fb-primary) text-(--fb-text).
+ * Defaults are the brand green with white text, 12px fields and a 24px card.
  */
 :root {
 	--fb-primary: #17b867;
 	--fb-primary-hover: #12a45c;
 	--fb-on-primary: #ffffff;
-	--fb-radius: 0.625rem;
-	--fb-card-radius: 0.875rem;
+	--fb-radius: 0.75rem;
+	--fb-card-radius: 1.5rem;
 	--fb-font: inherit;
+}
+
+/* Surfaces per mode. Declared on the ThemeFrame root (not :root) so the color-mix()
+   values see the form's own --fb-primary. */
+[data-fb-mode] {
+	--fb-primary-soft: color-mix(in srgb, var(--fb-primary) 12%, transparent);
+	--fb-primary-ring: color-mix(in srgb, var(--fb-primary) 35%, transparent);
+	--fb-glow: color-mix(in srgb, var(--fb-primary) 55%, transparent);
+	--fb-error-soft: rgb(248 113 113 / 0.1);
+	--fb-error-line: rgb(248 113 113 / 0.4);
+	color: var(--fb-text);
+}
+
+[data-fb-mode='dark'] {
+	color-scheme: dark;
+	--fb-bg: #050807;
+	--fb-text: #ffffff;
+	--fb-muted: #a3aca5;
+	--fb-subtle: #6f7972;
+	--fb-card: rgb(255 255 255 / 0.03);
+	--fb-card-line: rgb(255 255 255 / 0.1);
+	--fb-field: rgb(255 255 255 / 0.04);
+	--fb-field-line: rgb(255 255 255 / 0.12);
+	--fb-field-hover: rgb(255 255 255 / 0.25);
+	--fb-option-hover: rgb(255 255 255 / 0.05);
+	--fb-track: rgb(255 255 255 / 0.1);
+	--fb-grid: rgb(255 255 255 / 0.04);
+	--fb-glow-bg: color-mix(in srgb, var(--fb-primary) 15%, transparent);
+	--fb-error: #fca5a5;
+}
+
+[data-fb-mode='light'] {
+	color-scheme: light;
+	--fb-bg: #f5f5f3;
+	--fb-text: #111311;
+	--fb-muted: #4e5751;
+	--fb-subtle: #6c776f;
+	--fb-card: rgb(255 255 255 / 0.85);
+	--fb-card-line: #dfe3de;
+	--fb-field: #ffffff;
+	--fb-field-line: #c8cfc9;
+	--fb-field-hover: #9aa69c;
+	--fb-option-hover: #f5f5f3;
+	--fb-track: #ecefeb;
+	--fb-grid: rgb(17 19 17 / 0.05);
+	--fb-glow-bg: color-mix(in srgb, var(--fb-primary) 18%, transparent);
+	--fb-error: #dc2626;
+}
+
+/* Main call to action: a slow glow in the theme color. */
+@keyframes fb-glow {
+	0%,
+	100% {
+		box-shadow: 0 8px 24px -10px var(--fb-glow);
+	}
+	50% {
+		box-shadow: 0 12px 36px -6px var(--fb-glow);
+	}
+}
+.fb-cta {
+	box-shadow: 0 8px 24px -10px var(--fb-glow);
+	animation: fb-glow 2.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+	.fb-cta {
+		animation: none;
+	}
 }

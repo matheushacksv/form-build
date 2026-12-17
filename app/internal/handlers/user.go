@@ -72,22 +72,6 @@ func GetUser(repo *repository.UserRepository) gin.HandlerFunc {
 	}
 }
 
-func ListUsers(repo *repository.UserRepository) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		limit, offset, ok := parsePagination(c)
-		if !ok {
-			return
-		}
-
-		users, err := repo.List(c.Request.Context(), limit, offset)
-		if err != nil {
-			respondRepoError(c, "list users", err)
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{"data": users, "limit": limit, "offset": offset})
-	}
-}
-
 func UpdateUser(repo *repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !requireSelf(c) {

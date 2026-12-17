@@ -15,6 +15,8 @@ func TestValidateTheme(t *testing.T) {
 		{"default", Theme{}, ""},
 		{"full", Theme{PrimaryColor: "#112233", BackgroundColor: "#AABBCC", Font: "lora", Radius: "large",
 			LogoURL: up, CoverURL: "https://x.com/c.png"}, ""},
+		{"light mode", Theme{Mode: "light"}, ""},
+		{"unknown mode", Theme{Mode: "sepia"}, "theme.mode"},
 		{"short hex", Theme{PrimaryColor: "#123"}, "theme.primary_color"},
 		{"named color", Theme{BackgroundColor: "red"}, "theme.background_color"},
 		{"css injection", Theme{PrimaryColor: "#112233;background:url(x)"}, "theme.primary_color"},

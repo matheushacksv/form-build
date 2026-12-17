@@ -63,13 +63,13 @@
 <div class="flex gap-2 {topMargin}">
 	<!-- Native select for accessibility and mobile pickers; the closed state shows only flag + code. -->
 	<div
-		class="relative flex shrink-0 items-center gap-1 rounded-(--fb-radius) border border-gray-300 bg-white px-3 text-sm {disabled
+		class="relative flex shrink-0 items-center gap-1 rounded-(--fb-radius) border border-(--fb-field-line) bg-(--fb-field) px-3 text-sm text-(--fb-text) {disabled
 			? 'opacity-60'
-			: 'focus-within:border-(--fb-primary) focus-within:ring-1 focus-within:ring-(--fb-primary)'}"
+			: 'focus-within:border-(--fb-primary) focus-within:ring-2 focus-within:ring-(--fb-primary-ring)'}"
 	>
 		<span aria-hidden="true" class="text-lg leading-none">{flag(country.iso)}</span>
-		<span aria-hidden="true" class="text-gray-700">+{country.dial}</span>
-		<span aria-hidden="true" class="text-xs text-gray-400">▾</span>
+		<span aria-hidden="true" class="font-medium">+{country.dial}</span>
+		<span aria-hidden="true" class="text-xs text-(--fb-subtle)">▾</span>
 		<select
 			value={iso}
 			{disabled}
