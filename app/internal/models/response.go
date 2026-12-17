@@ -11,4 +11,6 @@ type Response struct {
 	Version     int            `json:"version"`
 	Answers     map[string]any `json:"answers"`
 	SubmittedAt time.Time      `json:"submitted_at"`
+	// Meta is the traffic source captured by the public form (utm_*, click ids, referrer).
+	Meta map[string]string `json:"meta,omitempty"`
 }

@@ -22,7 +22,10 @@
 		submitting = false,
 		preview = false,
 		onsubmit,
-		onrestart
+		onrestart,
+		onstart,
+		onstep,
+		oninteract
 	}: {
 		form: RunnerForm;
 		answers: Answers;
@@ -34,6 +37,10 @@
 		onsubmit?: () => void;
 		/** "Enviar outra resposta" on the ending screen. */
 		onrestart?: () => void;
+		/** Funnel analytics hooks (the builder preview leaves them unset). */
+		onstart?: () => void;
+		onstep?: (key: string) => void;
+		oninteract?: () => void;
 	} = $props();
 
 	let transition = $derived(themeTransition(form.theme));
@@ -75,6 +82,7 @@
 					onstart={() => {
 						started = true;
 						stage = 'form';
+						onstart?.();
 					}}
 				/>
 			{:else if stage === 'ending'}
@@ -105,6 +113,8 @@
 					disabled={submitting}
 					{submitting}
 					{onsubmit}
+					{onstep}
+					{oninteract}
 				/>
 			{/if}
 		</div>

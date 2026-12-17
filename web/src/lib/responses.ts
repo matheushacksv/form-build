@@ -3,6 +3,7 @@ import type { Theme, Welcome, Settings } from './design.ts';
 import type { Ending, EndingVariant } from './ending.ts';
 import type { Field } from './forms.ts';
 import { formatPhone, phoneError } from './phone.ts';
+import { META_KEYS, type Meta } from './tracking.ts';
 
 export interface PublicForm {
 	id: string;
@@ -23,6 +24,34 @@ export interface FormResponse {
 	version: number;
 	answers: Record<string, Answer>;
 	submitted_at: string;
+	meta?: Meta;
+}
+
+export const META_LABELS: Record<(typeof META_KEYS)[number], string> = {
+	utm_source: 'Origem',
+	utm_medium: 'Mídia',
+	utm_campaign: 'Campanha',
+	utm_term: 'Termo',
+	utm_content: 'Conteúdo',
+	utm_id: 'ID da campanha',
+	fbclid: 'Facebook (fbclid)',
+	gclid: 'Google (gclid)',
+	ttclid: 'TikTok (ttclid)',
+	referrer: 'Página de referência'
+};
+
+/** Meta keys present in at least one response, in canonical order. */
+export function metaColumns(responses: FormResponse[]): (typeof META_KEYS)[number][] {
+	return META_KEYS.filter((k) => responses.some((r) => r.meta?.[k]));
+}
+
+/** Captured (key, label, value) triples of one response, in canonical order. */
+export function metaEntries(r: FormResponse) {
+	return META_KEYS.filter((k) => r.meta?.[k]).map((k) => ({
+		key: k,
+		label: META_LABELS[k],
+		value: r.meta![k]!
+	}));
 }
 
 /** Answers to send: only visible, non-empty ones (the API drops hidden answers anyway). */

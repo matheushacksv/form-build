@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"form/internal/middleware"
 	"form/internal/models"
@@ -19,10 +20,12 @@ type responseRequest struct {
 	// Version the respondent loaded. Optional; when set it must be the live
 	// version, otherwise 409 so the client reloads the updated form.
 	Version int `json:"version"`
+	// Meta is optional traffic-source data; sanitized, never fails the submission.
+	Meta any `json:"meta"`
 }
 
 // SubmitResponse stores a public submission to a published form.
-func SubmitResponse(forms *repository.FormRepository, responses *repository.ResponseRepository) gin.HandlerFunc {
+func SubmitResponse(forms *repository.FormRepository, responses *repository.ResponseRepository, enqueue ...func(context.Context, string, string) error) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ctx := c.Request.Context()
 		live, err := forms.GetLiveVersion(ctx, c.Param("id"), 0)
@@ -48,10 +51,15 @@ func SubmitResponse(forms *repository.FormRepository, responses *repository.Resp
 			return
 		}
 
-		resp := &models.Response{FormID: live.FormID, VersionID: live.ID, Answers: cleaned}
+		resp := &models.Response{FormID: live.FormID, VersionID: live.ID, Answers: cleaned, Meta: models.SanitizeMeta(req.Meta)}
 		if err := responses.Create(ctx, resp); err != nil {
 			respondResponseError(c, "create response", err)
 			return
+		}
+		if len(enqueue) > 0 && enqueue[0] != nil {
+			if err := enqueue[0](ctx, resp.ID, resp.FormID); err != nil {
+				log.Printf("enqueue integration delivery: %v", err)
+			}
 		}
 		c.JSON(http.StatusCreated, gin.H{"id": resp.ID, "version": live.Version, "submitted_at": resp.SubmittedAt})
 	}

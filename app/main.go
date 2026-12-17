@@ -7,6 +7,7 @@ import (
 	"form/internal/cleanup"
 	"form/internal/database"
 	"form/internal/handlers"
+	"form/internal/integrations"
 	"form/internal/middleware"
 	"form/internal/repository"
 	"form/internal/storage"
@@ -49,7 +50,10 @@ func main() {
 	userRepo := repository.NewUserRepository(pool)
 	formRepo := repository.NewFormRepository(pool)
 	responseRepo := repository.NewResponseRepository(pool)
+	integrationService := integrations.New(pool)
+	go integrationService.Start(context.Background())
 	uploadRepo := repository.NewUploadRepository(pool)
+	analyticsRepo := repository.NewAnalyticsRepository(pool)
 
 	if cfg.UploadCleanupInterval > 0 {
 		cleaner := &cleanup.Uploads{Repo: uploadRepo, Store: store, TTL: cfg.UploadOrphanTTL}
@@ -85,17 +89,29 @@ func main() {
 	forms.POST("/:id/publish", handlers.PublishForm(formRepo))
 	forms.POST("/:id/close", handlers.CloseForm(formRepo))
 	forms.GET("/:id/versions", handlers.ListFormVersions(formRepo))
+	integrationHandlers := handlers.RegisterIntegrations(formRepo, integrationService)
+	forms.GET("/:id/integrations", integrationHandlers.List)
+	forms.POST("/:id/integrations", integrationHandlers.Save)
+	forms.PUT("/:id/integrations/:iid", integrationHandlers.Save)
+	forms.DELETE("/:id/integrations/:iid", integrationHandlers.Delete)
+	forms.POST("/:id/integrations/:iid/test", integrationHandlers.Test)
+	forms.GET("/:id/integrations/:iid/deliveries", integrationHandlers.Deliveries)
+	forms.POST("/:id/integrations/:iid/deliveries/:did/retry", integrationHandlers.Retry)
+	forms.POST("/:id/integrations/pipedrive/pipelines", integrationHandlers.Pipelines)
 
 	forms.GET("/:id/responses", handlers.ListResponses(formRepo, responseRepo))
 	forms.GET("/:id/responses/:responseId", handlers.GetResponse(formRepo, responseRepo))
 	forms.DELETE("/:id/responses/:responseId", handlers.DeleteResponse(formRepo, responseRepo))
+
+	forms.GET("/:id/analytics", handlers.GetAnalytics(formRepo, analyticsRepo))
 
 	r.POST("/uploads", requireAuth, handlers.CreateUpload(store, uploadRepo))
 	r.GET("/files/:id", handlers.ServeFile(store, uploadRepo))
 	r.HEAD("/files/:id", handlers.ServeFile(store, uploadRepo))
 
 	r.GET("/public/forms/:id", handlers.GetPublicForm(formRepo))
-	r.POST("/public/forms/:id/responses", handlers.SubmitResponse(formRepo, responseRepo))
+	r.POST("/public/forms/:id/responses", handlers.SubmitResponse(formRepo, responseRepo, integrationService.EnqueueResponse))
+	r.POST("/public/forms/:id/events", handlers.TrackEvent(formRepo, analyticsRepo))
 
 	r.Run(":" + cfg.Port)
 }

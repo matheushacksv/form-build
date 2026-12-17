@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { track } from '#lib/analytics.ts';
 	import { ApiError, api, apiPrefetched } from '#lib/api.ts';
 	import FormRunner from '#lib/components/FormRunner.svelte';
 	import ThemeFrame from '#lib/components/ThemeFrame.svelte';
 	import type { Stage } from '#lib/runner.ts';
 	import type { Answers } from '#lib/conditions.ts';
 	import { hiddenAnswersFromUrl } from '#lib/pipe.ts';
+	import { loadMeta, type Meta } from '#lib/tracking.ts';
 	import { answerErrors, buildSubmission, clientErrors, type PublicForm } from '#lib/responses.ts';
 
 	let form = $state<PublicForm | null>(null);
@@ -14,9 +16,20 @@
 	let errors = $state<Record<string, string>>({});
 	let generalError = $state('');
 	let sending = $state(false);
+	let meta: Meta = {};
 	let stage = $state<Stage>('form');
 	// Bumped to restart the form (first page, fresh state) after "send another".
 	let runKey = $state(0);
+
+	// Funnel analytics: each event once per page load (the server dedupes per session too).
+	const sent: Record<string, true> = {};
+	function trackOnce(kind: 'view' | 'start' | 'step', stepKey = '') {
+		if (!form) return;
+		const id = `${kind}:${stepKey}`;
+		if (sent[id]) return;
+		sent[id] = true;
+		track(form.id, kind, stepKey);
+	}
 
 	$effect(() => {
 		const id = page.params.id;
@@ -24,6 +37,8 @@
 		apiPrefetched<PublicForm>(`/public/forms/${id}`)
 			.then((f) => {
 				form = f;
+				meta = loadMeta(f.id);
+				trackOnce('view');
 				answers = hiddenAnswersFromUrl(f.fields, page.url.searchParams);
 				stage = f.welcome.enabled ? 'welcome' : 'form';
 			})
@@ -51,7 +66,8 @@
 				method: 'POST',
 				body: JSON.stringify({
 					answers: buildSubmission(form.fields, answers),
-					version: form.version
+					version: form.version,
+					meta
 				})
 			});
 			stage = 'ending';
@@ -105,6 +121,9 @@
 			submitting={sending}
 			onsubmit={submit}
 			onrestart={answerAgain}
+			onstart={() => trackOnce('start')}
+			onstep={(key: string) => trackOnce('step', key)}
+			oninteract={() => trackOnce('start')}
 		/>
 	{/key}
 {:else}

@@ -2,7 +2,13 @@
 	import { confirmDialog, toast } from '#lib/feedback.svelte.ts';
 	import { api } from '#lib/api.ts';
 	import type { Form, FormVersion } from '#lib/forms.ts';
-	import { formatAnswer, type FormResponse } from '#lib/responses.ts';
+	import {
+		formatAnswer,
+		metaColumns,
+		metaEntries,
+		META_LABELS,
+		type FormResponse
+	} from '#lib/responses.ts';
 
 	let { form }: { form: Form } = $props();
 
@@ -14,6 +20,9 @@
 	let loading = $state(false);
 	let hasMore = $state(false);
 	let error = $state('');
+	let detail = $state<FormResponse | null>(null);
+	// Only keys captured in at least one loaded response get a column.
+	let metaCols = $derived(metaColumns(responses));
 
 	// Columns come from the selected version, so answers always match the questions asked.
 	let version = $derived(versions?.find((v) => v.version === selected) ?? null);
@@ -131,6 +140,9 @@
 						{#each questions as f (f.id)}
 							<th class="max-w-60 px-3 py-2 font-medium">{f.label}</th>
 						{/each}
+						{#each metaCols as k (k)}
+							<th class="px-3 py-2 font-medium whitespace-nowrap">{META_LABELS[k]}</th>
+						{/each}
 						<th class="px-3 py-2"><span class="sr-only">Ações</span></th>
 					</tr>
 				</thead>
@@ -146,7 +158,18 @@
 									{#if text}{text}{:else}<span class="text-gray-300">—</span>{/if}
 								</td>
 							{/each}
-							<td class="px-3 py-2 text-right">
+							{#each metaCols as k (k)}
+								<td class="max-w-48 px-3 py-2 break-words text-gray-800">
+									{#if r.meta?.[k]}{r.meta[k]}{:else}<span class="text-gray-300">—</span>{/if}
+								</td>
+							{/each}
+							<td class="px-3 py-2 text-right whitespace-nowrap">
+								<button
+									onclick={() => (detail = r)}
+									class="rounded px-2 py-1 text-brand-700 hover:bg-brand-50"
+								>
+									Detalhes
+								</button>
 								<button
 									onclick={() => remove(r)}
 									class="rounded px-2 py-1 text-red-600 hover:bg-red-50"
@@ -171,4 +194,60 @@
 			</button>
 		{/if}
 	{/if}
+{/if}
+
+{#if detail && version}
+	{@const entries = metaEntries(detail)}
+	<div
+		class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
+		role="presentation"
+		onclick={(e) => e.target === e.currentTarget && (detail = null)}
+		onkeydown={(e) => e.key === 'Escape' && (detail = null)}
+	>
+		<div
+			role="dialog"
+			aria-modal="true"
+			aria-label="Detalhes da resposta"
+			tabindex="-1"
+			class="max-h-full w-full max-w-lg overflow-y-auto rounded-xl bg-white p-5 shadow-xl"
+		>
+			<div class="mb-3 flex items-start justify-between gap-3">
+				<div>
+					<h2 class="font-semibold text-gray-900">Resposta</h2>
+					<p class="text-sm text-gray-500">{dateTime.format(new Date(detail.submitted_at))}</p>
+				</div>
+				<button
+					onclick={() => (detail = null)}
+					class="rounded px-2 py-1 text-gray-500 hover:bg-gray-100"
+					aria-label="Fechar"
+				>
+					✕
+				</button>
+			</div>
+			<dl class="space-y-3 text-sm">
+				{#each questions as f (f.id)}
+					{@const text = formatAnswer(f, detail.answers[f.id])}
+					<div>
+						<dt class="text-gray-500">{f.label}</dt>
+						<dd class="break-words whitespace-pre-line text-gray-900">
+							{#if text}{text}{:else}<span class="text-gray-300">—</span>{/if}
+						</dd>
+					</div>
+				{/each}
+			</dl>
+			{#if entries.length}
+				<h3 class="mt-5 mb-2 border-t border-gray-200 pt-4 text-sm font-semibold text-gray-900">
+					Origem do lead
+				</h3>
+				<dl class="space-y-3 text-sm">
+					{#each entries as e (e.key)}
+						<div>
+							<dt class="text-gray-500">{e.label}</dt>
+							<dd class="break-all text-gray-900">{e.value}</dd>
+						</div>
+					{/each}
+				</dl>
+			{/if}
+		</div>
+	</div>
 {/if}

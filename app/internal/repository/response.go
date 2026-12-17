@@ -8,7 +8,7 @@ import (
 )
 
 // responseSelect joins the version so each response reports the version number it answered.
-const responseSelect = `SELECT r.id, r.form_id, r.version_id, v.version, r.answers, r.submitted_at
+const responseSelect = `SELECT r.id, r.form_id, r.version_id, v.version, r.answers, r.submitted_at, r.meta
 	FROM responses r
 	JOIN form_versions v ON v.id = r.version_id`
 
@@ -21,17 +21,21 @@ func NewResponseRepository(pool *pgxpool.Pool) *ResponseRepository {
 }
 
 func scanResponse(scan func(...any) error, x *models.Response) error {
-	return scan(&x.ID, &x.FormID, &x.VersionID, &x.Version, &x.Answers, &x.SubmittedAt)
+	return scan(&x.ID, &x.FormID, &x.VersionID, &x.Version, &x.Answers, &x.SubmittedAt, &x.Meta)
 }
 
 // Create stores a response; resp.FormID, VersionID and Answers must be set.
 func (r *ResponseRepository) Create(ctx context.Context, resp *models.Response) error {
+	meta := resp.Meta
+	if meta == nil {
+		meta = map[string]string{} // column is NOT NULL
+	}
 	err := r.pool.QueryRow(
 		ctx,
-		`INSERT INTO responses (form_id, version_id, answers)
-		VALUES ($1, $2, $3)
+		`INSERT INTO responses (form_id, version_id, answers, meta)
+		VALUES ($1, $2, $3, $4)
 		RETURNING id, submitted_at`,
-		resp.FormID, resp.VersionID, resp.Answers,
+		resp.FormID, resp.VersionID, resp.Answers, meta,
 	).Scan(&resp.ID, &resp.SubmittedAt)
 	return mapError(err)
 }

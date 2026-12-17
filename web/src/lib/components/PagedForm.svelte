@@ -22,7 +22,9 @@
 		errors = {},
 		disabled = false,
 		submitting = false,
-		onsubmit
+		onsubmit,
+		onstep,
+		oninteract
 	}: {
 		/** Title block, shown above the first step only. */
 		intro?: Snippet;
@@ -38,6 +40,10 @@
 		disabled?: boolean;
 		submitting?: boolean;
 		onsubmit?: () => void;
+		/** A step became visible (key = step key); used by funnel analytics. */
+		onstep?: (key: string) => void;
+		/** The respondent typed or picked something. */
+		oninteract?: () => void;
 	} = $props();
 
 	let visible = $derived(visibleFieldIds(fields, answers));
@@ -58,6 +64,11 @@
 	);
 	let current = $derived(pages[index]);
 	let isLast = $derived(index >= pages.length - 1);
+
+	$effect(() => {
+		const key = current?.key;
+		if (key !== undefined) untrack(() => onstep?.(key));
+	});
 
 	// Errors raised by "Próximo" on the current page.
 	let pageErrors = $state<Record<string, string>>({});
@@ -162,7 +173,14 @@
 	<p class="text-(--fb-muted)">Adicione perguntas para ver o formulário.</p>
 {:else if current}
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<form onsubmit={handleSubmit} onkeydown={handleKeydown} novalidate class="flex flex-col gap-8">
+	<form
+		onsubmit={handleSubmit}
+		onkeydown={handleKeydown}
+		oninput={oninteract}
+		onchange={oninteract}
+		novalidate
+		class="flex flex-col gap-8"
+	>
 		{#if pages.length > 1 && !settings.hide_progress}
 			<div class="flex flex-col gap-2">
 				<div class="flex items-center justify-between text-xs text-(--fb-muted)">

@@ -9,7 +9,9 @@
 	import FormPreview from '#lib/components/builder/FormPreview.svelte';
 	import PageEditor from '#lib/components/builder/PageEditor.svelte';
 	import EndingEditor from '#lib/components/builder/EndingEditor.svelte';
+	import FunnelTab from '#lib/components/builder/FunnelTab.svelte';
 	import ResponsesTab from '#lib/components/builder/ResponsesTab.svelte';
+	import IntegrationsTab from '#lib/components/builder/IntegrationsTab.svelte';
 	import SettingsEditor from '#lib/components/builder/SettingsEditor.svelte';
 	import ThemeEditor from '#lib/components/builder/ThemeEditor.svelte';
 	import WelcomeEditor from '#lib/components/builder/WelcomeEditor.svelte';
@@ -65,7 +67,7 @@
 	let loadError = $state('');
 	let saveState = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
 	let publishing = $state(false);
-	let tab = $state<'edit' | 'preview' | 'responses'>('edit');
+	let tab = $state<'edit' | 'preview' | 'responses' | 'funnel' | 'integrations'>('edit');
 	let expandedKey = $state<string | null>(null);
 	let savedSnapshot = $state('');
 
@@ -445,9 +447,9 @@
 				<div class="mr-2 flex rounded-lg bg-gray-100 p-0.5 text-sm" role="tablist">
 					<button
 						role="tab"
-						aria-selected={tab !== 'responses'}
+						aria-selected={tab === 'edit' || tab === 'preview'}
 						onclick={() => (tab = 'edit')}
-						class="rounded-md px-3 py-1 {tab !== 'responses'
+						class="rounded-md px-3 py-1 {tab === 'edit' || tab === 'preview'
 							? 'bg-white shadow-sm'
 							: 'text-gray-600'}"
 					>
@@ -462,6 +464,24 @@
 							: 'text-gray-600'}"
 					>
 						Respostas
+					</button>
+					<button
+						role="tab"
+						aria-selected={tab === 'funnel'}
+						onclick={() => (tab = 'funnel')}
+						class="rounded-md px-3 py-1 {tab === 'funnel' ? 'bg-white shadow-sm' : 'text-gray-600'}"
+					>
+						Funil
+					</button>
+					<button
+						role="tab"
+						aria-selected={tab === 'integrations'}
+						onclick={() => (tab = 'integrations')}
+						class="rounded-md px-3 py-1 {tab === 'integrations'
+							? 'bg-white shadow-sm'
+							: 'text-gray-600'}"
+					>
+						Integrações
 					</button>
 				</div>
 
@@ -528,7 +548,7 @@
 			</div>
 		{/if}
 
-		{#if pendingChanges && tab !== 'responses'}
+		{#if pendingChanges && (tab === 'edit' || tab === 'preview')}
 			<p class="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
 				Quem responde ainda vê a versão {form.published_version}.
 				{form.status === 'published' ? 'Publique' : 'Reabra'} para aplicar as alterações; as respostas
@@ -536,8 +556,12 @@
 			</p>
 		{/if}
 
-		{#if tab === 'responses'}
+		{#if tab === 'integrations'}
+			<IntegrationsTab formId={form.id} fields={cleanFields} />
+		{:else if tab === 'responses'}
 			<ResponsesTab {form} />
+		{:else if tab === 'funnel'}
+			<FunnelTab {form} />
 		{:else}
 			<!-- Small screens switch between editor and preview; wide screens show both. -->
 			<div class="mb-4 flex rounded-lg bg-gray-100 p-0.5 text-sm lg:hidden" role="tablist">
