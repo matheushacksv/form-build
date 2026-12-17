@@ -7,13 +7,19 @@
 # Postgres and MinIO stay on the stack network only. The API applies pending
 # migrations on startup and creates the MinIO bucket if missing.
 #
+# The API also sits on the shared Traefik network, where short names such as
+# "minio" or "db" can resolve to other stacks. It reaches its own services
+# through the unique aliases form-builder-db and form-builder-minio.
+#
 # .env next to this file: see .env.prod.example.
 
 services:
   db:
     image: postgres:19-alpine
     env_file: ./.env
-    networks: [default]
+    networks:
+      default:
+        aliases: [form-builder-db]
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
@@ -31,7 +37,9 @@ services:
     image: cgr.dev/chainguard/minio:latest
     command: ["server", "/data"]
     env_file: ./.env
-    networks: [default]
+    networks:
+      default:
+        aliases: [form-builder-minio]
     volumes:
       - minio_data:/data
     deploy:
@@ -45,7 +53,7 @@ services:
     environment:
       PORT: "8080"
       GIN_MODE: release
-      MINIO_ENDPOINT: minio:9000
+      MINIO_ENDPOINT: form-builder-minio:9000
       MINIO_USE_SSL: "false"
     networks: [default, traefik]
     healthcheck:
@@ -74,7 +82,7 @@ services:
     image: form-web:latest
     networks: [traefik]
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost/ >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
