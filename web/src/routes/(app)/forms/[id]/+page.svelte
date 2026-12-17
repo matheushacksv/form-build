@@ -9,6 +9,7 @@
 	import FormPreview from '#lib/components/builder/FormPreview.svelte';
 	import PageEditor from '#lib/components/builder/PageEditor.svelte';
 	import EndingEditor from '#lib/components/builder/EndingEditor.svelte';
+	import FlowMap from '#lib/components/builder/FlowMap.svelte';
 	import FunnelTab from '#lib/components/builder/FunnelTab.svelte';
 	import ResponsesTab from '#lib/components/builder/ResponsesTab.svelte';
 	import IntegrationsTab from '#lib/components/builder/IntegrationsTab.svelte';
@@ -60,7 +61,7 @@
 	let welcome = $state<Welcome>({});
 	let settings = $state<Settings>({});
 	// Left column: questions or design (theme, welcome, navigation).
-	let section = $state<'questions' | 'design'>('questions');
+	let section = $state<'questions' | 'design' | 'map'>('questions');
 	// Open card: a field's _key, ENDING_KEY for the confirmation screen, or null.
 	const ENDING_KEY = 'ending';
 
@@ -286,6 +287,21 @@
 		document
 			.getElementById('ending-editor')
 			?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+	}
+
+	/** Opens the node clicked on the flow map in the editor. */
+	async function openFlowNode(nodeId: string) {
+		if (nodeId === 'welcome') {
+			section = 'design';
+			return;
+		}
+		section = 'questions';
+		await tick();
+		if (nodeId.startsWith('ending:')) return void toggleEnding(true);
+		const key = nodeId.slice('page:'.length);
+		// The implicit first page has no marker: open its first question.
+		const target = key ? fields.find((f) => f.id === key) : fields.find((f) => !isPage(f));
+		if (target) void expand(target._key);
 	}
 
 	function addField(type: FieldType) {
@@ -587,7 +603,11 @@
 				</button>
 			</div>
 
-			<div class="gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+			<div
+				class="gap-6 {section === 'map'
+					? ''
+					: 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]'}"
+			>
 				<div class="space-y-3 {tab === 'preview' ? 'hidden lg:block' : ''}">
 					<div class="flex rounded-lg bg-gray-100 p-0.5 text-sm" role="tablist">
 						<button
@@ -612,9 +632,29 @@
 									({designProblemCount})
 								</span>{/if}
 						</button>
+						<button
+							role="tab"
+							aria-selected={section === 'map'}
+							onclick={() => (section = 'map')}
+							class="flex-1 rounded-md px-3 py-1 {section === 'map'
+								? 'bg-white shadow-sm'
+								: 'text-gray-600'}"
+						>
+							Mapa
+						</button>
 					</div>
 
-					{#if section === 'design'}
+					{#if section === 'map'}
+						<FlowMap
+							fields={cleanFields}
+							ending={previewForm.ending}
+							endings={previewForm.endings ?? []}
+							welcomeEnabled={!!welcome.enabled}
+							welcomeTitle={welcome.title}
+							onePerScreen={settings.layout === 'one_per_screen'}
+							onopen={(id: string) => void openFlowNode(id)}
+						/>
+					{:else if section === 'design'}
 						<ThemeEditor bind:theme problems={themeProblems} />
 						<WelcomeEditor
 							bind:welcome
@@ -731,7 +771,7 @@
 					{/if}
 				</div>
 
-				<aside class={tab === 'edit' ? 'hidden lg:block' : ''}>
+				<aside class={section === 'map' ? 'hidden' : tab === 'edit' ? 'hidden lg:block' : ''}>
 					<div class="lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
 						<p
 							class="mb-2 hidden text-xs font-medium tracking-wide text-gray-400 uppercase lg:block"
