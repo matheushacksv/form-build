@@ -29,7 +29,22 @@
 			>
 				{style[t.kind].mark}
 			</span>
-			<p class="min-w-0 flex-1 leading-relaxed">{t.message}</p>
+			<p class="min-w-0 flex-1 leading-relaxed">
+				{t.message}
+				{#if t.action}
+					{@const action = t.action}
+					<button
+						type="button"
+						class="ml-1 font-semibold text-brand-800 underline hover:text-brand-900"
+						onclick={() => {
+							toast.dismiss(t.id);
+							action.run();
+						}}
+					>
+						{action.label}
+					</button>
+				{/if}
+			</p>
 			<button
 				type="button"
 				onclick={() => toast.dismiss(t.id)}

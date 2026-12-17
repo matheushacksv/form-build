@@ -12,7 +12,9 @@
 	} from '#lib/forms.ts';
 	import { COUNTRIES, DEFAULT_COUNTRY, flag } from '#lib/phone.ts';
 	import { page } from '$app/state';
+	import { canCreatePaths, pathOptions } from '#lib/flow-edit.ts';
 	import ConditionEditor from './ConditionEditor.svelte';
+	import PathsDialog from './PathsDialog.svelte';
 	import VariablesHint from './VariablesHint.svelte';
 
 	let {
@@ -24,6 +26,8 @@
 		errors = [],
 		expanded,
 		conditionText = '',
+		pathsDone = [],
+		oncreatepaths,
 		ontoggle,
 		onlabelinput,
 		onidchange,
@@ -42,6 +46,9 @@
 		expanded: boolean;
 		/** Human summary of the condition, shown on the collapsed card. */
 		conditionText?: string;
+		/** Option values that already have a path after this question's etapa. */
+		pathsDone?: string[];
+		oncreatepaths?: (values: string[], withEndings: boolean) => void;
 		ontoggle: () => void;
 		onlabelinput: () => void;
 		onidchange: (id: string) => void;
@@ -58,6 +65,9 @@
 	let hiddenLink = $derived(
 		`${page.url.origin}/f/${page.params.id ?? '<id-do-formulário>'}?${field.id}=valor`
 	);
+
+	let pathsOpen = $state(false);
+	const pathCount = $derived(pathOptions(field).length);
 
 	function changeType(type: FieldType) {
 		field.type = type;
@@ -229,6 +239,37 @@
 						+ Adicionar opção
 					</button>
 				</div>
+			{/if}
+
+			{#if oncreatepaths && canCreatePaths(field)}
+				<div class="mt-3 rounded-lg border border-brand-100 bg-brand-50/50 p-3">
+					<button
+						type="button"
+						disabled={pathCount < 2}
+						onclick={() => (pathsOpen = true)}
+						class="rounded-lg border border-brand-300 bg-white px-3 py-1.5 text-sm font-medium text-brand-800 hover:bg-brand-50 disabled:opacity-50 disabled:hover:bg-white"
+					>
+						Criar um caminho para cada opção
+					</button>
+					<p class="mt-1 text-xs text-gray-600">
+						{#if pathCount < 2}
+							Escreva pelo menos 2 opções para poder criar caminhos.
+						{:else}
+							Cria uma etapa diferente para cada resposta, logo depois desta etapa.
+						{/if}
+					</p>
+				</div>
+				{#if pathsOpen}
+					<PathsDialog
+						{field}
+						done={pathsDone}
+						oncancel={() => (pathsOpen = false)}
+						onconfirm={(values: string[], withEndings: boolean) => {
+							pathsOpen = false;
+							oncreatepaths(values, withEndings);
+						}}
+					/>
+				{/if}
 			{/if}
 
 			{#if field.type === 'phone'}

@@ -4,10 +4,15 @@ import type { EndingVariant } from './ending.ts';
 import {
 	canMovePage,
 	deletePage,
+	canCreatePaths,
+	createPathsForQuestion,
 	endPathHere,
+	existingPathValues,
 	insertPage,
 	movePage,
 	pageUsage,
+	pathOptions,
+	pointAfterQuestion,
 	splitCandidates,
 	splitPath
 } from './flow-edit.ts';
@@ -415,5 +420,97 @@ describe('movePage', () => {
 			'renda,lo1,l1,hi,h,lo2,l2,top,t,end,e'.replace('renda,', 'renda,')
 		);
 		expect(order(movePage(g, 'end', -1))).toBe('renda,top,t,end,e,lo1,l1,hi,h,lo2,l2');
+	});
+});
+
+describe('paths per option from the question', () => {
+	const form = [renda, q('nome'), pg('p2'), q('x'), pg('p3'), q('y')];
+
+	it('offers only single choice and yes/no, and only options with text', () => {
+		expect(canCreatePaths(renda)).toBe(true);
+		expect(canCreatePaths(q('c', { type: 'checkbox' }))).toBe(true);
+		expect(canCreatePaths(choice('m', ['a'], 'multiple_choice'))).toBe(false);
+		const blank: Field = {
+			...renda,
+			options: [
+				{ value: 'a', label: 'A' },
+				{ value: 'b', label: '  ' }
+			]
+		};
+		expect(pathOptions(blank).map((o) => o.value)).toEqual(['a']);
+		expect(pathOptions(q('c', { type: 'checkbox' })).map((o) => o.value)).toEqual([
+			'true',
+			'false'
+		]);
+	});
+
+	it('points right after the page holding the question, on its own path', () => {
+		expect(pointAfterQuestion(form, 'renda')).toEqual({ before: 1 });
+		expect(pointAfterQuestion(form, 'x')).toEqual({ before: 2 });
+		expect(pointAfterQuestion(form, 'nope')).toBeNull();
+		const cond = eq('renda', 'ate_50');
+		const f = [renda, pg('p2', { condition: cond }), choice('uf', ['sp', 'rj'])];
+		expect(pointAfterQuestion(f, 'uf')).toEqual({ before: 2, condition: cond });
+	});
+
+	it('creates one path per option right after the etapa', () => {
+		const r = createPathsForQuestion(form, [], 'renda', ['ate_50', 'mais_50'], false);
+		if (!r.ok) throw new Error(r.error);
+		const pages = buildPages(r.fields);
+		expect(pages).toHaveLength(5);
+		expect(pages[1].marker?.condition).toEqual(eq('renda', 'ate_50'));
+		expect(pages[2].marker?.condition).toEqual(eq('renda', 'mais_50'));
+		expect(pages[3].marker?.id).toBe('p2');
+		expect(r.endings).toEqual([]);
+		expect(uniq(r.fields)).toBe(true);
+	});
+
+	it('also creates an ending per path, hiding the later etapas from them', () => {
+		const r = createPathsForQuestion(form, [], 'renda', ['ate_50', 'mais_50'], true);
+		if (!r.ok) throw new Error(r.error);
+		expect(r.endings).toHaveLength(2);
+		expect(r.endings.map((e) => e.condition)).toEqual(
+			expect.arrayContaining([eq('renda', 'ate_50'), eq('renda', 'mais_50')])
+		);
+		// later etapas are no longer shown to people who followed a path
+		const later = r.fields.filter((f) => f.type === 'page' && ['p2', 'p3'].includes(f.id));
+		for (const p of later) expect(p.condition?.rules.length).toBeGreaterThan(0);
+		const answers = { renda: 'ate_50' };
+		const seen = visibleFieldIds(r.fields, answers);
+		expect(seen.has('x')).toBe(false);
+	});
+
+	it('works for yes/no questions', () => {
+		const f = [q('sim', { type: 'checkbox' }), q('z')];
+		const r = createPathsForQuestion(f, [], 'sim', ['true', 'false'], true);
+		if (!r.ok) throw new Error(r.error);
+		expect(r.endings).toHaveLength(2);
+	});
+
+	it('lists options that already have a path and adds only the missing ones', () => {
+		const first = createPathsForQuestion(form, [], 'renda', ['ate_50'], false);
+		if (!first.ok) throw new Error(first.error);
+		expect(existingPathValues(first.fields, 'renda')).toEqual(['ate_50']);
+		expect(existingPathValues(form, 'renda')).toEqual([]);
+		const more = createPathsForQuestion(first.fields, [], 'renda', ['mais_50'], false);
+		if (!more.ok) throw new Error(more.error);
+		expect(existingPathValues(more.fields, 'renda').sort()).toEqual(['ate_50', 'mais_50']);
+	});
+
+	it('changes nothing when an ending cannot be created', () => {
+		const taken = createPathsForQuestion(form, [], 'renda', ['ate_50'], true);
+		if (!taken.ok) throw new Error(taken.error);
+		const again = createPathsForQuestion(
+			taken.fields.filter((f) => f.id !== taken.pageKeys[0] && f.label !== 'Nova pergunta'),
+			taken.endings,
+			'renda',
+			['ate_50'],
+			true
+		);
+		expect(again.ok).toBe(false);
+	});
+
+	it('fails for unknown questions', () => {
+		expect(createPathsForQuestion(form, [], 'nope', ['a'], false).ok).toBe(false);
 	});
 });

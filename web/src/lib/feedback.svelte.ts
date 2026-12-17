@@ -45,6 +45,8 @@ export interface Toast {
 	id: number;
 	kind: ToastKind;
 	message: string;
+	/** Optional button, e.g. "Ver no mapa". */
+	action?: { label: string; run: () => void };
 }
 
 /** Errors stay longer: they usually ask the user to do something. */
@@ -56,14 +58,14 @@ class ToastState {
 	#next = 1;
 	#timers = new Map<number, ReturnType<typeof setTimeout>>();
 
-	show(kind: ToastKind, message: string): number {
+	show(kind: ToastKind, message: string, action?: Toast['action']): number {
 		const id = this.#next++;
-		this.items.push({ id, kind, message });
+		this.items.push({ id, kind, message, action });
 		// Oldest go first when too many pile up.
 		while (this.items.length > MAX_TOASTS) this.dismiss(this.items[0].id);
 		this.#timers.set(
 			id,
-			setTimeout(() => this.dismiss(id), TOAST_MS[kind])
+			setTimeout(() => this.dismiss(id), action ? TOAST_MS[kind] * 2 : TOAST_MS[kind])
 		);
 		return id;
 	}
@@ -74,7 +76,7 @@ class ToastState {
 		this.items = this.items.filter((t) => t.id !== id);
 	}
 
-	success = (message: string) => this.show('success', message);
+	success = (message: string, action?: Toast['action']) => this.show('success', message, action);
 	error = (message: string) => this.show('error', message);
 	info = (message: string) => this.show('info', message);
 }

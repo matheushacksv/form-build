@@ -182,6 +182,81 @@ export function splitPath(
 	return { ok: true, fields: insertBlocks(fields, at.before, blocks, taken), pageKeys };
 }
 
+// ---------- one path per option, from the question itself ----------
+
+/** Questions that offer "one path per option" in their own editor. */
+export const canCreatePaths = (f: Field) => f.type === 'single_choice' || f.type === 'checkbox';
+
+/** Options that can get a path: only the ones with text (yes/no always has both). */
+export function pathOptions(field: Field): { value: string; label: string }[] {
+	if (!canCreatePaths(field)) return [];
+	if (field.type === 'checkbox') return splitOptions(field);
+	return splitOptions({
+		...field,
+		options: (field.options ?? []).filter((o) => o.label.trim() !== '')
+	});
+}
+
+/** The spot right after the page that holds the question, on that page's own path. */
+export function pointAfterQuestion(fields: Field[], questionId: string): FlowPoint | null {
+	const at = fields.findIndex((f) => f.id === questionId && f.type !== 'page');
+	if (at < 0) return null;
+	const ranges = pageRanges(fields);
+	const i = ranges.findIndex((r) => at >= r.start && at < r.end);
+	if (i < 0) return null;
+	const condition = ranges[i].marker?.condition;
+	return {
+		before: i + 1,
+		...(hasRules(condition) ? { condition: cloneCondition(condition) } : {})
+	};
+}
+
+/** Option values of the question that already have a path right after its page. */
+export function existingPathValues(fields: Field[], questionId: string): string[] {
+	const point = pointAfterQuestion(fields, questionId);
+	if (!point) return [];
+	const ranges = pageRanges(fields);
+	const values: string[] = [];
+	for (let i = point.before; i < ranges.length; i++) {
+		const rule = ranges[i].marker?.condition?.rules.find(
+			(r) => r.field === questionId && (r.operator === 'equals' || r.operator === 'contains')
+		);
+		if (!rule) break;
+		values.push(String(rule.value));
+	}
+	return values;
+}
+
+/**
+ * One path per chosen option, right after the page of the question; optionally each
+ * path also gets its own ending. Built from splitPath and endPathHere, and all or nothing.
+ */
+export function createPathsForQuestion(
+	fields: Field[],
+	endings: EndingVariant[],
+	questionId: string,
+	optionValues: string[],
+	withEndings: boolean
+): EditResult<{ fields: Field[]; endings: EndingVariant[]; pageKeys: string[] }> {
+	const point = pointAfterQuestion(fields, questionId);
+	if (!point) return { ok: false, error: 'Não encontramos esta pergunta.' };
+	const split = splitPath(fields, point, questionId, optionValues);
+	if (!split.ok) return split;
+	let nextFields = split.fields;
+	let nextEndings = endings;
+	if (withEndings) {
+		for (const key of split.pageKeys) {
+			const i = pageRanges(nextFields).findIndex((r) => r.key === key);
+			const condition = nextFields.find((f) => f.id === key)?.condition;
+			const r = endPathHere(nextFields, nextEndings, { before: i + 1, condition });
+			if (!r.ok) return r;
+			nextFields = r.fields;
+			nextEndings = r.endings;
+		}
+	}
+	return { ok: true, fields: nextFields, endings: nextEndings, pageKeys: split.pageKeys };
+}
+
 // ---------- end the path here ----------
 
 /** `existing AND NOT branch` as one condition, or null when the available operators cannot express it. */

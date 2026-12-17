@@ -38,8 +38,11 @@
 		type EndingVariant
 	} from '#lib/ending.ts';
 	import {
+		canCreatePaths,
+		createPathsForQuestion,
 		deletePage,
 		endPathHere,
+		existingPathValues,
 		insertPage,
 		movePage,
 		pageRanges,
@@ -506,6 +509,33 @@
 		toast.success(r.pageKeys.length === 1 ? 'Caminho criado.' : 'Caminhos criados.');
 		(await showNode(pageNodeId(r.pageKeys[0])))?.focus({ preventScroll: true });
 	}
+
+	/** "Criar um caminho para cada opção" on a question (list or map panel). */
+	function createPathsFor(questionId: string, values: string[], withEndings: boolean) {
+		const r = createPathsForQuestion(snapFields(), snapEndings(), questionId, values, withEndings);
+		if (!r.ok) {
+			toast.error(r.error);
+			return;
+		}
+		fields = adopt(r.fields);
+		endings = r.endings;
+		toast.success(
+			'Caminhos criados.',
+			view === 'list'
+				? {
+						label: 'Ver no mapa',
+						run: () => {
+							setView('map');
+							void showNode(pageNodeId(r.pageKeys[0]));
+						}
+					}
+				: undefined
+		);
+		if (view === 'map') void showNode(pageNodeId(r.pageKeys[0]));
+	}
+	/** Option values of a question that already have a path (only worked out for the open card). */
+	const pathsDoneFor = (f: EditorField) =>
+		expandedKey === f._key && canCreatePaths(f) ? existingPathValues(snapFields(), f.id) : [];
 
 	async function endStage(point: FlowPoint) {
 		// At the end of the flow, "the end" is the default confirmation screen.
@@ -994,6 +1024,8 @@
 								onlabelinput={() => onLabelInput(fields[gi])}
 								onidchange={(id: string) => onIdChange(fields[gi], id)}
 								onmove={(d: -1 | 1) => moveInPage(gi, d, first, range.end)}
+								pathsDone={pathsDoneFor(fields[gi])}
+								oncreatepaths={(v: string[], e: boolean) => createPathsFor(fields[gi].id, v, e)}
 								onduplicate={() => duplicate(gi)}
 								onremove={() => void remove(gi)}
 							/>
@@ -1138,6 +1170,8 @@
 									onlabelinput={() => onLabelInput(field)}
 									onidchange={(id: string) => onIdChange(field, id)}
 									onmove={(d: -1 | 1) => move(i, d)}
+									pathsDone={pathsDoneFor(fields[i])}
+									oncreatepaths={(v: string[], e: boolean) => createPathsFor(fields[i].id, v, e)}
 									onduplicate={() => duplicate(i)}
 									onremove={() => void remove(i)}
 								/>
