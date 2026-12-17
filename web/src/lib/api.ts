@@ -30,7 +30,9 @@ export async function readResponse<T>(res: Response): Promise<T> {
 		const body = (await res.json().catch(() => ({}))) as { error?: string; details?: string[] };
 		throw new ApiError(res.status, body.error ?? res.statusText, body.details ?? []);
 	}
-	return (res.status === 204 ? undefined : await res.json()) as T;
+	// 204 and bodiless 202 (e.g. "retry delivery") have nothing to parse.
+	const text = res.status === 204 ? '' : await res.text();
+	return (text ? JSON.parse(text) : undefined) as T;
 }
 
 /**

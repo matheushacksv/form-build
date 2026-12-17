@@ -4,11 +4,15 @@
 	import type { Form, FormVersion } from '#lib/forms.ts';
 	import {
 		formatAnswer,
+		INTEGRATION_LABELS,
 		metaColumns,
 		metaEntries,
 		META_LABELS,
-		type FormResponse
+		type FormResponse,
+		type ResponseDelivery
 	} from '#lib/responses.ts';
+	import { csvFileName, deliveryText, responsesCsv } from '#lib/csv.ts';
+	import { attemptsLabel, deliveryStatusLabel, friendlyError } from '#lib/integrations.ts';
 
 	let { form }: { form: Form } = $props();
 
@@ -23,6 +27,10 @@
 	let detail = $state<FormResponse | null>(null);
 	// Only keys captured in at least one loaded response get a column.
 	let metaCols = $derived(metaColumns(responses));
+	// The integrations column shows only when some response went to an integration.
+	let showDeliveries = $derived(responses.some((r) => r.deliveries?.length));
+	let exporting = $state(false);
+	let retrying = $state<Record<string, boolean>>({});
 
 	// Columns come from the selected version, so answers always match the questions asked.
 	let version = $derived(versions?.find((v) => v.version === selected) ?? null);
@@ -83,6 +91,68 @@
 		}
 	}
 
+	// Every response of the selected version, same columns as the table.
+	async function exportCsv() {
+		if (selected === null || !version) return;
+		exporting = true;
+		try {
+			const all: FormResponse[] = [];
+			for (;;) {
+				const res = await api<{ data: FormResponse[] }>(
+					`/forms/${form.id}/responses?version=${selected}&limit=100&offset=${all.length}`
+				);
+				all.push(...res.data);
+				if (res.data.length < 100) break;
+			}
+			const csv = responsesCsv(questions, all, metaColumns(all));
+			const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = csvFileName(form.title, selected);
+			a.click();
+			URL.revokeObjectURL(url);
+			toast.success(
+				`${all.length} ${all.length === 1 ? 'resposta exportada' : 'respostas exportadas'}.`
+			);
+		} catch {
+			toast.error('Não foi possível exportar as respostas.');
+		} finally {
+			exporting = false;
+		}
+	}
+
+	// Schedules the failed delivery again, then shows the fresh status.
+	async function retry(r: FormResponse, d: ResponseDelivery) {
+		retrying[d.id] = true;
+		try {
+			await api(`/forms/${form.id}/integrations/${d.integration_id}/deliveries/${d.id}/retry`, {
+				method: 'POST'
+			});
+			toast.success('Envio agendado novamente. O status atualiza em instantes.');
+			// The worker picks it up within a second or two.
+			await new Promise((ok) => setTimeout(ok, 2500));
+			const fresh = await api<FormResponse>(`/forms/${form.id}/responses/${r.id}`);
+			const i = responses.findIndex((x) => x.id === r.id);
+			if (i >= 0) responses[i] = fresh;
+			if (detail?.id === r.id) detail = fresh;
+		} catch {
+			toast.error('Não foi possível tentar de novo.');
+		} finally {
+			retrying[d.id] = false;
+		}
+	}
+
+	const badge: Record<ResponseDelivery['status'], string> = {
+		success: 'bg-green-100 text-green-800',
+		pending: 'bg-amber-100 text-amber-800',
+		failed: 'bg-red-100 text-red-800'
+	};
+	const mark: Record<ResponseDelivery['status'], string> = {
+		success: '✓',
+		pending: '…',
+		failed: '✕'
+	};
+
 	const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
 	void loadVersions();
@@ -120,6 +190,14 @@
 		</label>
 		{#if version && responses.length}
 			<span class="text-gray-500">mais recentes primeiro</span>
+			<button
+				type="button"
+				onclick={exportCsv}
+				disabled={exporting}
+				class="ml-auto rounded-lg border border-gray-300 bg-white px-3 py-1.5 font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+			>
+				{exporting ? 'Exportando…' : 'Exportar CSV'}
+			</button>
 		{/if}
 	</div>
 
@@ -143,6 +221,9 @@
 						{#each metaCols as k (k)}
 							<th class="px-3 py-2 font-medium whitespace-nowrap">{META_LABELS[k]}</th>
 						{/each}
+						{#if showDeliveries}
+							<th class="px-3 py-2 font-medium whitespace-nowrap">Integrações</th>
+						{/if}
 						<th class="px-3 py-2"><span class="sr-only">Ações</span></th>
 					</tr>
 				</thead>
@@ -163,6 +244,27 @@
 									{#if r.meta?.[k]}{r.meta[k]}{:else}<span class="text-gray-300">—</span>{/if}
 								</td>
 							{/each}
+							{#if showDeliveries}
+								<td class="px-3 py-2">
+									<div class="flex flex-wrap gap-1">
+										{#each r.deliveries ?? [] as d (d.id)}
+											<button
+												type="button"
+												onclick={() => (detail = r)}
+												title={`${INTEGRATION_LABELS[d.kind]}: ${deliveryText(d)}`}
+												class="rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap {badge[
+													d.status
+												]}"
+											>
+												{mark[d.status]}
+												{INTEGRATION_LABELS[d.kind]}
+											</button>
+										{:else}
+											<span class="text-gray-300">—</span>
+										{/each}
+									</div>
+								</td>
+							{/if}
 							<td class="px-3 py-2 text-right whitespace-nowrap">
 								<button
 									onclick={() => (detail = r)}
@@ -235,6 +337,39 @@
 					</div>
 				{/each}
 			</dl>
+			{#if detail.deliveries?.length}
+				{@const current = detail}
+				<h3 class="mt-5 mb-2 border-t border-gray-200 pt-4 text-sm font-semibold text-gray-900">
+					Integrações
+				</h3>
+				<ul class="space-y-2 text-sm">
+					{#each current.deliveries ?? [] as d (d.id)}
+						<li class="flex flex-wrap items-center gap-x-2 gap-y-1">
+							<span class="font-medium text-gray-900">{INTEGRATION_LABELS[d.kind]}</span>
+							<span class="rounded-full px-2 py-0.5 text-xs font-medium {badge[d.status]}">
+								{deliveryStatusLabel(d.status)}
+							</span>
+							<span class="text-gray-500">{attemptsLabel(d.attempts)}</span>
+							{#if d.status === 'failed'}
+								<button
+									type="button"
+									disabled={retrying[d.id]}
+									onclick={() => retry(current, d)}
+									class="ml-auto rounded-md border border-gray-300 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+								>
+									{retrying[d.id] ? 'Tentando…' : 'Tentar novamente'}
+								</button>
+							{/if}
+							{#if d.last_error}
+								<!-- Failed: why. Pending: why it is being retried. Sent: a warning (e.g. note not created). -->
+								<p class="w-full {d.status === 'failed' ? 'text-red-700' : 'text-gray-500'}">
+									{friendlyError(d.last_error)}
+								</p>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
 			{#if entries.length}
 				<h3 class="mt-5 mb-2 border-t border-gray-200 pt-4 text-sm font-semibold text-gray-900">
 					Origem do lead

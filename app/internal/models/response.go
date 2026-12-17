@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Response is one submission to a published form. Answers holds only the
 // cleaned answers of fields that were visible at submission time.
@@ -16,4 +19,6 @@ type Response struct {
 	// Tracking is matching data for the Meta Conversions API (see SanitizeTracking).
 	// Never sent to the dashboard nor to webhooks.
 	Tracking map[string]string `json:"-"`
+	// Deliveries is the status of each integration for this response (read only).
+	Deliveries json.RawMessage `json:"deliveries,omitempty"`
 }

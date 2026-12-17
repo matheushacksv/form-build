@@ -8,7 +8,15 @@ import (
 )
 
 // responseSelect joins the version so each response reports the version number it answered.
-const responseSelect = `SELECT r.id, r.form_id, r.version_id, v.version, r.answers, r.submitted_at, r.meta
+// deliveries lists the response's integration deliveries (webhook, Pipedrive, Meta),
+// one per integration, in the order the integrations were created.
+const responseSelect = `SELECT r.id, r.form_id, r.version_id, v.version, r.answers, r.submitted_at, r.meta,
+	(SELECT coalesce(jsonb_agg(jsonb_build_object(
+		'id', d.id, 'integration_id', d.integration_id, 'kind', i.kind, 'status', d.status,
+		'attempts', d.attempts, 'last_error', d.last_error, 'next_attempt_at', d.next_attempt_at,
+		'updated_at', d.updated_at) ORDER BY i.created_at, d.created_at), '[]'::jsonb)
+	 FROM integration_deliveries d JOIN form_integrations i ON i.id = d.integration_id
+	 WHERE d.response_id = r.id)
 	FROM responses r
 	JOIN form_versions v ON v.id = r.version_id`
 
@@ -21,7 +29,7 @@ func NewResponseRepository(pool *pgxpool.Pool) *ResponseRepository {
 }
 
 func scanResponse(scan func(...any) error, x *models.Response) error {
-	return scan(&x.ID, &x.FormID, &x.VersionID, &x.Version, &x.Answers, &x.SubmittedAt, &x.Meta)
+	return scan(&x.ID, &x.FormID, &x.VersionID, &x.Version, &x.Answers, &x.SubmittedAt, &x.Meta, &x.Deliveries)
 }
 
 // Create stores a response; resp.FormID, VersionID and Answers must be set.

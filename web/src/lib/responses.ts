@@ -29,7 +29,25 @@ export interface FormResponse {
 	answers: Record<string, Answer>;
 	submitted_at: string;
 	meta?: Meta;
+	/** Status of each integration (webhook, Pipedrive, Meta) for this response. */
+	deliveries?: ResponseDelivery[];
 }
+
+export interface ResponseDelivery {
+	id: string;
+	integration_id: string;
+	kind: 'webhook' | 'pipedrive' | 'meta';
+	status: 'pending' | 'success' | 'failed';
+	attempts: number;
+	last_error?: string | null;
+	next_attempt_at?: string | null;
+}
+
+export const INTEGRATION_LABELS: Record<ResponseDelivery['kind'], string> = {
+	webhook: 'Webhook',
+	pipedrive: 'Pipedrive',
+	meta: 'Meta Ads'
+};
 
 export const META_LABELS: Record<(typeof META_KEYS)[number], string> = {
 	utm_source: 'Origem',
