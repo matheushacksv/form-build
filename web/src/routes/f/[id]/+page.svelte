@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { ApiError, api } from '#lib/api.ts';
+	import { ApiError, api, apiPrefetched } from '#lib/api.ts';
 	import FormRunner from '#lib/components/FormRunner.svelte';
 	import ThemeFrame from '#lib/components/ThemeFrame.svelte';
 	import type { Stage } from '#lib/runner.ts';
@@ -21,7 +21,7 @@
 	$effect(() => {
 		const id = page.params.id;
 		if (!id) return;
-		api<PublicForm>(`/public/forms/${id}`)
+		apiPrefetched<PublicForm>(`/public/forms/${id}`)
 			.then((f) => {
 				form = f;
 				answers = hiddenAnswersFromUrl(f.fields, page.url.searchParams);

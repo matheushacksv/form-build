@@ -20,7 +20,10 @@ export default defineConfig({
 
 			// SPA build (ssr is off): static files plus index.html as the fallback for every route.
 			// In production nginx serves build/ and Traefik sends /api/* to the Go API.
-			adapter: adapter({ fallback: 'index.html' })
+			adapter: adapter({ fallback: 'index.html' }),
+			// One JS file and one CSS file: the server is far from most users (~150 ms per
+			// round trip), so fewer sequential requests beat smaller per-page chunks.
+			output: { bundleStrategy: 'single' }
 		})
 	],
 	server: {

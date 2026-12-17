@@ -21,10 +21,28 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 	const res = await fetch(`/api${path}`, { ...init, headers });
 
 	if (res.status === 401 && auth.token) auth.logout();
+	return readResponse<T>(res);
+}
 
+/** Body of a successful response, or ApiError with the API's message and details. */
+export async function readResponse<T>(res: Response): Promise<T> {
 	if (!res.ok) {
 		const body = (await res.json().catch(() => ({}))) as { error?: string; details?: string[] };
 		throw new ApiError(res.status, body.error ?? res.statusText, body.details ?? []);
 	}
 	return (res.status === 204 ? undefined : await res.json()) as T;
+}
+
+/**
+ * GET through the request app.html started early for this path, if any (used once);
+ * otherwise a normal api() call. A failed early request falls back to a normal one.
+ */
+export async function apiPrefetched<T>(path: string): Promise<T> {
+	const early = typeof window !== 'undefined' ? window.__fbPrefetch : undefined;
+	if (early?.path === path) {
+		window.__fbPrefetch = undefined;
+		const res = await early.res.catch(() => null);
+		if (res) return readResponse<T>(res);
+	}
+	return api<T>(path);
 }

@@ -37,6 +37,11 @@ export default defineConfig(
 		}
 	},
 	{
+		// Plain Node build scripts, outside the TypeScript project.
+		files: ['scripts/**/*.mjs'],
+		...ts.configs.disableTypeChecked
+	},
+	{
 		// Override or add rule settings here, such as:
 		// 'svelte/button-has-type': 'error'
 		rules: {}
