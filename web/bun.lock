@@ -10,6 +10,7 @@
         "@fontsource-variable/nunito": "^5.3.1",
         "@fontsource-variable/playfair-display": "^5.3.1",
         "@fontsource/merriweather": "^5.3.1",
+        "@fontsource/poppins": "^5.3.1",
         "@fontsource/roboto-mono": "^5.3.1",
       },
       "devDependencies": {
@@ -73,6 +74,8 @@
     "@fontsource-variable/playfair-display": ["@fontsource-variable/playfair-display@5.3.1", "", {}, "sha512-mdMgIReoDsChVlJ+HMEVLtSV0TdeMA0mCQxmMuBZhPQvJ2Cz92swOUx7L+f7tgZBj+iJF51auwTsAoItvL+ehw=="],
 
     "@fontsource/merriweather": ["@fontsource/merriweather@5.3.1", "", {}, "sha512-pdgsIA85WYDkEGRhnquVIo6xZ8VC0idOmvprCmy6mb1FTDEdsIxelaXG2jSf+EYrtiAr/Me6/Gz3fUFo6nYeTQ=="],
+
+    "@fontsource/poppins": ["@fontsource/poppins@5.3.1", "", {}, "sha512-sH7ktN6Hs8VatX6SgvQCVDXk3HonZZNMPhjJT3PaY/4qhzDWKDcqydQG/550sqbjiSLrEqHTsr0EnAT+zcgq/A=="],
 
     "@fontsource/roboto-mono": ["@fontsource/roboto-mono@5.3.1", "", {}, "sha512-yjxz2b7hK2UgC+cL2GTslEH5lQwSiG9kjryGvUek1lySCq/3Z04k4CqDeho0CAEo/v9zGDXK7HFZ/F3tt47HsA=="],
 

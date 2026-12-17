@@ -50,7 +50,7 @@
 	} = $props();
 
 	const inputClass =
-		'w-full rounded-lg border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500';
+		'w-full rounded-lg border-gray-300 text-sm focus:border-brand-500 focus:ring-brand-500';
 	const smallButton =
 		'rounded px-2 py-1 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent';
 
@@ -80,7 +80,7 @@
 	class="scroll-mt-24 rounded-xl border bg-white shadow-sm {errors.length
 		? 'border-red-300'
 		: expanded
-			? 'border-indigo-300 ring-1 ring-indigo-200'
+			? 'border-brand-300 ring-1 ring-brand-200'
 			: 'border-gray-200'}"
 >
 	<div class="flex items-start gap-2 p-3">
@@ -100,7 +100,7 @@
 					<span class="rounded bg-gray-100 px-1.5 py-0.5 text-gray-600">Obrigatória</span>
 				{/if}
 				{#if conditionText}
-					<span class="max-w-full truncate rounded bg-indigo-50 px-1.5 py-0.5 text-indigo-700">
+					<span class="max-w-full truncate rounded bg-brand-50 px-1.5 py-0.5 text-brand-800">
 						Aparece se {conditionText}
 					</span>
 				{/if}
@@ -225,7 +225,7 @@
 					{/each}
 					<button
 						type="button"
-						class="text-sm font-medium text-indigo-600 hover:text-indigo-800"
+						class="text-sm font-medium text-brand-800 hover:text-brand-900"
 						onclick={() => field.options?.push(newOption((field.options?.length ?? 0) + 1))}
 					>
 						+ Adicionar opção
@@ -257,7 +257,7 @@
 						<input
 							type="checkbox"
 							bind:checked={field.required}
-							class="rounded border-gray-300 text-indigo-600"
+							class="rounded border-gray-300 text-brand-800"
 						/>
 						Obrigatória
 					</label>

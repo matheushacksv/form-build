@@ -54,14 +54,18 @@
 		iso = next;
 		setNational(national);
 	}
+
+	// The caller's top margin goes on the row, so the DDI box and the input line up.
+	const topMargin = $derived(inputClass.match(/(?:^|\s)(mt-\S+)/)?.[1] ?? '');
+	const fieldClass = $derived(inputClass.replace(/(?:^|\s)mt-\S+/, ' ').trim());
 </script>
 
-<div class="flex gap-2">
+<div class="flex gap-2 {topMargin}">
 	<!-- Native select for accessibility and mobile pickers; the closed state shows only flag + code. -->
 	<div
-		class="relative flex shrink-0 items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 text-sm {disabled
+		class="relative flex shrink-0 items-center gap-1 rounded-(--fb-radius) border border-gray-300 bg-white px-3 text-sm {disabled
 			? 'opacity-60'
-			: 'focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500'}"
+			: 'focus-within:border-(--fb-primary) focus-within:ring-1 focus-within:ring-(--fb-primary)'}"
 	>
 		<span aria-hidden="true" class="text-lg leading-none">{flag(country.iso)}</span>
 		<span aria-hidden="true" class="text-gray-700">+{country.dial}</span>
@@ -99,6 +103,6 @@
 				if (/\d/.test(el.value[pos])) seen++;
 			el.setSelectionRange(pos, pos);
 		}}
-		class="min-w-0 flex-1 {inputClass}"
+		class="min-w-0 flex-1 {fieldClass}"
 	/>
 </div>

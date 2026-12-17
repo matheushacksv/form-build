@@ -23,7 +23,7 @@
 	<button
 		type="button"
 		onclick={onstart}
-		class="mt-6 rounded-(--fb-radius) bg-(--fb-primary) px-5 py-2.5 font-medium text-(--fb-on-primary) hover:bg-(--fb-primary-hover) focus:ring-2 focus:ring-(--fb-primary) focus:ring-offset-2 focus:outline-none"
+		class="mt-6 rounded-(--fb-radius) bg-(--fb-primary) px-5 py-2.5 font-semibold text-(--fb-on-primary) hover:bg-(--fb-primary-hover) focus:ring-2 focus:ring-(--fb-primary) focus:ring-offset-2 focus:outline-none"
 	>
 		{welcome.button_label || 'Começar'}
 	</button>

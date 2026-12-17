@@ -22,7 +22,7 @@
 	} = $props();
 
 	const inputClass =
-		'rounded-lg border-gray-300 py-1.5 text-sm focus:border-indigo-500 focus:ring-indigo-500';
+		'rounded-lg border-gray-300 py-1.5 text-sm focus:border-brand-500 focus:ring-brand-500';
 
 	function newRule(target: Field): Rule {
 		const operator = OPERATORS_BY_TYPE[target.type][0];
@@ -62,7 +62,7 @@
 	<label class="flex items-center gap-2 text-sm text-gray-700">
 		<input
 			type="checkbox"
-			class="rounded border-gray-300 text-indigo-600"
+			class="rounded border-gray-300 text-brand-800"
 			checked={!!condition}
 			onchange={(e) => toggle(e.currentTarget.checked)}
 		/>
@@ -70,7 +70,7 @@
 	</label>
 
 	{#if condition}
-		<div class="mt-3 space-y-2 rounded-lg border border-indigo-100 bg-indigo-50/50 p-3">
+		<div class="mt-3 space-y-2 rounded-lg border border-brand-100 bg-brand-50/50 p-3">
 			<p class="text-sm text-gray-700">
 				Mostrar quando
 				<select bind:value={condition.logic} class="mx-1 {inputClass}">
@@ -156,7 +156,7 @@
 				<button
 					type="button"
 					onclick={() => condition?.rules.push(newRule(candidates[candidates.length - 1]))}
-					class="text-sm font-medium text-indigo-600 hover:text-indigo-800"
+					class="text-sm font-medium text-brand-800 hover:text-brand-900"
 				>
 					+ Adicionar regra
 				</button>

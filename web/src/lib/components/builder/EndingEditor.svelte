@@ -142,7 +142,7 @@
 	{/each}
 	<button
 		type="button"
-		class="px-4 py-2 text-indigo-700"
+		class="px-4 py-2 text-brand-800"
 		onclick={() => {
 			endings.push({ condition: { logic: 'all', rules: [] }, ending: {} });
 			openVariants.add(endings.length - 1);
@@ -154,7 +154,7 @@
 		class="rounded-xl border {errors.length
 			? 'border-red-300'
 			: expanded
-				? 'border-indigo-300'
+				? 'border-brand-300'
 				: 'border-gray-200'}"
 	>
 		<button

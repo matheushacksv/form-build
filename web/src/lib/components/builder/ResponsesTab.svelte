@@ -90,7 +90,7 @@
 			<select
 				value={selected}
 				onchange={(e) => selectVersion(Number(e.currentTarget.value))}
-				class="rounded-lg border-gray-300 py-1.5 text-sm focus:border-indigo-500 focus:ring-indigo-500"
+				class="rounded-lg border-gray-300 py-1.5 text-sm focus:border-brand-500 focus:ring-brand-500"
 			>
 				{#each versions as v (v.version)}
 					<option value={v.version}>

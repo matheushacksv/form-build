@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api.ts';
 	import { auth } from '#lib/auth.svelte.ts';
+	import logo from '#lib/assets/logo-grupo-enriquecedor.webp';
 	import type { LayoutProps } from './$types';
 
 	type User = { id: string; name: string; email: string };
@@ -26,14 +27,21 @@
 
 {#if auth.isLoggedIn}
 	<div class="min-h-screen bg-gray-50">
-		<header class="border-b border-gray-200 bg-white">
-			<div class="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
-				<a href={resolve('/(app)')} class="font-semibold text-gray-900">Form Builder</a>
+		<header class="sticky top-0 z-40 border-b border-[#202620] bg-black">
+			<div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4">
+				<a href={resolve('/(app)')} class="flex items-center gap-3">
+					<img src={logo} alt="Grupo Enriquecedor" width="184" height="24" class="h-6 w-auto" />
+					<span
+						class="hidden border-l border-[#344337] pl-3 text-sm font-medium text-[#dee7e0] sm:inline"
+					>
+						Formulários
+					</span>
+				</a>
 				<div class="flex items-center gap-3 text-sm">
-					{#if user}<span class="text-gray-600">{user.name}</span>{/if}
+					{#if user}<span class="hidden text-[#b7c3b9] sm:inline">{user.name}</span>{/if}
 					<button
 						onclick={() => auth.logout()}
-						class="rounded-lg border border-gray-300 px-3 py-1.5 hover:bg-gray-100"
+						class="rounded-lg border border-[#344337] px-3 py-1.5 font-medium text-[#dee7e0] hover:border-brand-600 hover:text-brand-600"
 					>
 						Sair
 					</button>

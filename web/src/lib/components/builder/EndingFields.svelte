@@ -17,7 +17,7 @@
 			: ''
 	);
 	const inputClass =
-		'w-full rounded-lg border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500';
+		'w-full rounded-lg border-gray-300 text-sm focus:border-brand-500 focus:ring-brand-500';
 	const hintClass = 'mt-1 block text-xs text-amber-700';
 	function insertText(key: 'title' | 'message', value: string) {
 		ending[key] = `${ending[key] ?? ''}${value}`;
@@ -33,7 +33,7 @@
 				name="ending-type-{radioId}"
 				checked={ending.type !== 'redirect'}
 				onchange={() => (ending.type = undefined)}
-				class="mt-0.5 text-indigo-600"
+				class="mt-0.5 text-brand-800"
 			/>
 			<span>
 				Mostrar uma mensagem
@@ -48,7 +48,7 @@
 				name="ending-type-{radioId}"
 				checked={ending.type === 'redirect'}
 				onchange={() => (ending.type = 'redirect')}
-				class="mt-0.5 text-indigo-600"
+				class="mt-0.5 text-brand-800"
 			/>
 			<span>
 				Levar para outro site
@@ -138,7 +138,7 @@
 				type="checkbox"
 				checked={!ending.hide_submit_another}
 				onchange={(e) => (ending.hide_submit_another = !e.currentTarget.checked)}
-				class="rounded border-gray-300 text-indigo-600"
+				class="rounded border-gray-300 text-brand-800"
 			/>
 			Mostrar "Enviar outra resposta"
 		</label>

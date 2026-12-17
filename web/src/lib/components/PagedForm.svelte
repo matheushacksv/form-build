@@ -172,7 +172,7 @@
 			{#if !isLast}
 				<button
 					type="submit"
-					class="rounded-(--fb-radius) bg-(--fb-primary) px-4 py-2.5 font-medium text-(--fb-on-primary) hover:bg-(--fb-primary-hover)"
+					class="rounded-(--fb-radius) bg-(--fb-primary) px-4 py-2.5 font-semibold text-(--fb-on-primary) hover:bg-(--fb-primary-hover)"
 				>
 					{nextLabel}
 				</button>
@@ -180,7 +180,7 @@
 				<button
 					type="submit"
 					disabled={submitting}
-					class="rounded-(--fb-radius) bg-(--fb-primary) px-4 py-2.5 font-medium text-(--fb-on-primary) hover:bg-(--fb-primary-hover) disabled:opacity-50"
+					class="rounded-(--fb-radius) bg-(--fb-primary) px-4 py-2.5 font-semibold text-(--fb-on-primary) hover:bg-(--fb-primary-hover) disabled:opacity-50"
 				>
 					{submitting ? 'Enviando…' : submitLabel}
 				</button>

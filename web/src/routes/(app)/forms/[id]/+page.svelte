@@ -386,16 +386,16 @@
 	}
 
 	const primaryButton =
-		'rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50';
+		'rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50';
 </script>
 
 <svelte:window onkeydown={onKeydown} onbeforeunload={onBeforeUnload} />
-<svelte:head><title>{title || 'Formulário'} · Form Builder</title></svelte:head>
+<svelte:head><title>{title || 'Formulário'} · Grupo Enriquecedor</title></svelte:head>
 
 {#if loadError}
 	<main class="mx-auto max-w-3xl px-4 py-10">
 		<p class="text-gray-700">{loadError}</p>
-		<a href={resolve('/(app)')} class="mt-2 inline-block text-indigo-600">← Voltar</a>
+		<a href={resolve('/(app)')} class="mt-2 inline-block text-brand-800">← Voltar</a>
 	</main>
 {:else if !form}
 	<main class="mx-auto max-w-3xl px-4 py-10 text-gray-500">Carregando…</main>
@@ -594,7 +594,7 @@
 								bind:value={title}
 								maxlength="200"
 								placeholder="Título do formulário"
-								class="w-full border-0 border-b border-transparent px-0 text-xl font-semibold focus:border-indigo-500 focus:ring-0"
+								class="w-full border-0 border-b border-transparent px-0 text-xl font-semibold focus:border-brand-500 focus:ring-0"
 								aria-label="Título do formulário"
 							/>
 							<textarea
@@ -602,7 +602,7 @@
 								maxlength="2000"
 								rows="2"
 								placeholder="Descrição (opcional)"
-								class="mt-2 w-full resize-y rounded-lg border-gray-200 text-sm focus:border-indigo-500 focus:ring-indigo-500"
+								class="mt-2 w-full resize-y rounded-lg border-gray-200 text-sm focus:border-brand-500 focus:ring-brand-500"
 								aria-label="Descrição do formulário"></textarea>
 							{#each formProblems as p, i (i)}
 								<p class="mt-1 text-sm text-red-600">{p}</p>
@@ -618,7 +618,7 @@
 						{/if}
 
 						{#if implicitFirstPage}
-							<p class="px-1 text-xs font-semibold tracking-wide text-indigo-600 uppercase">
+							<p class="px-1 text-xs font-semibold tracking-wide text-brand-800 uppercase">
 								Etapa 1
 							</p>
 						{/if}
@@ -665,7 +665,7 @@
 								<button
 									type="button"
 									onclick={addPage}
-									class="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1 text-sm text-indigo-700 hover:bg-indigo-100"
+									class="rounded-lg border border-brand-200 bg-brand-50 px-3 py-1 text-sm text-brand-800 hover:bg-brand-100"
 									title="Divide o formulário em páginas com Próximo/Voltar"
 								>
 									+ Nova etapa
@@ -676,7 +676,7 @@
 									<button
 										type="button"
 										onclick={() => addField(t.type)}
-										class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:border-indigo-400 hover:bg-indigo-50"
+										class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:border-brand-400 hover:bg-brand-50"
 									>
 										{t.label}
 									</button>

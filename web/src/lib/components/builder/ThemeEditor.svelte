@@ -39,7 +39,7 @@
 	}
 
 	const inputClass =
-		'rounded-lg border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500';
+		'rounded-lg border-gray-300 text-sm focus:border-brand-500 focus:ring-brand-500';
 </script>
 
 {#snippet colorField(label: string, key: 'primary_color' | 'background_color', fallback: string)}
@@ -85,15 +85,15 @@
 			type="button"
 			onclick={reset}
 			disabled={isDefault}
-			class="text-sm text-indigo-600 hover:text-indigo-800 disabled:text-gray-400"
+			class="text-sm text-brand-800 hover:text-brand-900 disabled:text-gray-400"
 		>
 			Restaurar padrão
 		</button>
 	</div>
 
 	<div class="grid gap-4 sm:grid-cols-2">
-		{@render colorField('Cor principal', 'primary_color', '#4f46e5')}
-		{@render colorField('Cor de fundo', 'background_color', '#f9fafb')}
+		{@render colorField('Cor principal', 'primary_color', '#17b867')}
+		{@render colorField('Cor de fundo', 'background_color', '#f5f5f3')}
 	</div>
 
 	<label class="block text-sm text-gray-700">
@@ -112,8 +112,8 @@
 			{#each RADII as r (r.id)}
 				<label
 					class="cursor-pointer border px-3 py-1.5 text-sm {(theme.radius ?? '') === r.id
-						? 'border-indigo-500 bg-indigo-50 text-indigo-700'
-						: 'border-gray-300 text-gray-700 hover:border-indigo-300'}"
+						? 'border-brand-500 bg-brand-50 text-brand-800'
+						: 'border-gray-300 text-gray-700 hover:border-brand-300'}"
 					style:border-radius={r.radius}
 				>
 					<input

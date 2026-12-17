@@ -1,17 +1,67 @@
 @import 'tailwindcss';
+@import '@fontsource/poppins/latin-400.css';
+@import '@fontsource/poppins/latin-500.css';
+@import '@fontsource/poppins/latin-600.css';
+@import '@fontsource/poppins/latin-700.css';
 @plugin '@tailwindcss/forms';
 @plugin '@tailwindcss/typography';
+
+/*
+ * Grupo Enriquecedor visual (tokens from lp-desafio/sites/principal/app/assets/css/tokens.css).
+ * - gray: the brand's green-tinted neutrals (paper #f5f5f3, line #dfe3de, muted #4e5751, ink #111311).
+ * - brand: the green. 600 is the button green (#17b867), 700 its hover; 800 is the logo's
+ *   forest green, for text and links on light backgrounds, where the light green fails contrast.
+ */
+@theme {
+	--font-sans: 'Poppins', 'Segoe UI', Arial, sans-serif;
+
+	--color-gray-50: #f5f5f3;
+	--color-gray-100: #ecefeb;
+	--color-gray-200: #dfe3de;
+	--color-gray-300: #c8cfc9;
+	--color-gray-400: #9aa69c;
+	--color-gray-500: #6c776f;
+	--color-gray-600: #4e5751;
+	--color-gray-700: #3a423c;
+	--color-gray-800: #232823;
+	--color-gray-900: #111311;
+	--color-gray-950: #050505;
+
+	--color-brand-50: #effaf4;
+	--color-brand-100: #d9f3e5;
+	--color-brand-200: #b3e7cb;
+	--color-brand-300: #7fd8a8;
+	--color-brand-400: #45c785;
+	--color-brand-500: #1fbd6e;
+	--color-brand-600: #17b867;
+	--color-brand-700: #12a45c;
+	--color-brand-800: #286136;
+	--color-brand-900: #1f4a2a;
+	--color-brand-950: #12301b;
+}
+
+@layer base {
+	body {
+		@apply bg-gray-50 font-sans text-gray-900 antialiased;
+		letter-spacing: -0.008em;
+	}
+	::selection {
+		background: rgb(23 184 103 / 0.25);
+		color: #101810;
+	}
+}
 
 /*
  * Theme contract for the public form (and its preview). ThemeFrame sets these on
  * its root from the form theme; components read them through Tailwind arbitrary
  * values, e.g. bg-(--fb-primary) text-(--fb-on-primary) rounded-(--fb-radius).
+ * Defaults are the brand: green button with white text, 10px fields, 14px card.
  */
 :root {
-	--fb-primary: #4f46e5; /* indigo-600: buttons, progress, focus */
-	--fb-primary-hover: #4338ca; /* indigo-700 */
-	--fb-on-primary: #ffffff; /* text on primary */
-	--fb-radius: 0.5rem; /* buttons and inputs */
-	--fb-card-radius: 0.75rem; /* the form card */
+	--fb-primary: #17b867;
+	--fb-primary-hover: #12a45c;
+	--fb-on-primary: #ffffff;
+	--fb-radius: 0.625rem;
+	--fb-card-radius: 0.875rem;
 	--fb-font: inherit;
 }

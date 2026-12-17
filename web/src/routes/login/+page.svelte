@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { ApiError } from '#lib/api.ts';
 	import { auth } from '#lib/auth.svelte.ts';
+	import logo from '#lib/assets/logo-grupo-enriquecedor.webp';
 
 	let email = $state('');
 	let password = $state('');
@@ -42,16 +43,29 @@
 </script>
 
 <svelte:head>
-	<title>Entrar · Form Builder</title>
+	<title>Entrar · Formulários · Grupo Enriquecedor</title>
 </svelte:head>
 
-<main class="flex min-h-screen items-center justify-center bg-gray-50 px-4">
+<header class="border-b border-[#202620] bg-black">
+	<div class="mx-auto flex h-16 max-w-6xl items-center px-4">
+		<img src={logo} alt="Grupo Enriquecedor" width="184" height="24" class="h-6 w-auto" />
+	</div>
+</header>
+
+<main class="flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-12">
 	<div class="w-full max-w-sm">
-		<h1 class="mb-6 text-center text-2xl font-semibold text-gray-900">Entrar</h1>
+		<p
+			class="flex items-center justify-center gap-2.5 text-xs font-bold tracking-[0.115em] text-brand-800 uppercase before:h-0.5 before:w-5 before:bg-brand-600"
+		>
+			Formulários
+		</p>
+		<h1 class="mt-3 mb-6 text-center text-3xl font-semibold tracking-tight text-gray-900">
+			Entrar
+		</h1>
 
 		<form
 			onsubmit={submit}
-			class="space-y-4 rounded-xl border border-gray-200 bg-white p-6 shadow-sm"
+			class="space-y-4 rounded-[14px] border border-gray-200 bg-white p-6 shadow-[0_16px_45px_rgba(0,0,0,0.09)]"
 			novalidate
 		>
 			<div>
@@ -62,7 +76,7 @@
 					autocomplete="email"
 					required
 					bind:value={email}
-					class="w-full rounded-lg border-gray-300 focus:border-indigo-500 focus:ring-indigo-500"
+					class="w-full rounded-lg border-gray-300 focus:border-brand-500 focus:ring-brand-500"
 				/>
 			</div>
 
@@ -74,7 +88,7 @@
 					autocomplete="current-password"
 					required
 					bind:value={password}
-					class="w-full rounded-lg border-gray-300 focus:border-indigo-500 focus:ring-indigo-500"
+					class="w-full rounded-lg border-gray-300 focus:border-brand-500 focus:ring-brand-500"
 				/>
 			</div>
 
@@ -85,7 +99,7 @@
 			<button
 				type="submit"
 				disabled={loading || !email || !password}
-				class="w-full rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+				class="min-h-12 w-full rounded-[10px] bg-brand-600 px-4 py-2.5 font-bold text-white shadow-[0_7px_18px_rgba(23,184,103,0.1)] transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
 			>
 				{loading ? 'Entrando…' : 'Entrar'}
 			</button>

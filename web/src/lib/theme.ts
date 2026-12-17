@@ -139,7 +139,7 @@ export function themeStyle(theme: Theme): string {
 
 // Instant hints while typing; the API problems are the source of truth.
 export const colorHint = (v: string | undefined): string =>
-	v && !HEX.test(v) ? 'Use o formato #RRGGBB, por exemplo #4F46E5.' : '';
+	v && !HEX.test(v) ? 'Use o formato #RRGGBB, por exemplo #17B867.' : '';
 
 // Messages produced by ValidateTheme / ValidateWelcome, keyed by "<section>.<field>".
 const PROBLEM_TEXT: Record<string, string> = {

@@ -101,7 +101,7 @@
 				href={buttonUrl}
 				target="_blank"
 				rel="noopener noreferrer"
-				class="mt-6 inline-block rounded-(--fb-radius) bg-(--fb-primary) px-4 py-2 text-sm font-medium text-(--fb-on-primary) hover:bg-(--fb-primary-hover)"
+				class="mt-6 inline-block rounded-(--fb-radius) bg-(--fb-primary) px-4 py-2 text-sm font-semibold text-(--fb-on-primary) hover:bg-(--fb-primary-hover)"
 			>
 				{ending.button_label}
 			</a>

@@ -51,7 +51,7 @@
 	void load();
 </script>
 
-<svelte:head><title>Formulários · Form Builder</title></svelte:head>
+<svelte:head><title>Formulários · Grupo Enriquecedor</title></svelte:head>
 
 <main class="mx-auto max-w-6xl px-4 py-8">
 	<div class="mb-6 flex items-center justify-between">
@@ -59,7 +59,7 @@
 		<button
 			onclick={create}
 			disabled={creating}
-			class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+			class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
 		>
 			{creating ? 'Criando…' : 'Novo formulário'}
 		</button>

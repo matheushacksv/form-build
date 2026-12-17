@@ -33,16 +33,16 @@
 	} = $props();
 
 	const inputClass =
-		'w-full rounded-lg border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500';
+		'w-full rounded-lg border-gray-300 text-sm focus:border-brand-500 focus:ring-brand-500';
 	const smallButton =
-		'rounded px-2 py-1 text-sm text-indigo-700 hover:bg-indigo-100 disabled:opacity-30 disabled:hover:bg-transparent';
+		'rounded px-2 py-1 text-sm text-brand-800 hover:bg-brand-100 disabled:opacity-30 disabled:hover:bg-transparent';
 </script>
 
 <section
 	id="field-{field._key}"
-	class="scroll-mt-24 rounded-xl border-2 bg-indigo-50/60 {errors.length
+	class="scroll-mt-24 rounded-xl border-2 bg-brand-50/60 {errors.length
 		? 'border-red-300'
-		: 'border-indigo-200'}"
+		: 'border-brand-200'}"
 >
 	<div class="flex items-start gap-2 p-3">
 		<button
@@ -51,7 +51,7 @@
 			aria-expanded={expanded}
 			class="min-w-0 flex-1 rounded-lg px-1 text-left"
 		>
-			<p class="text-xs font-semibold tracking-wide text-indigo-600 uppercase">
+			<p class="text-xs font-semibold tracking-wide text-brand-800 uppercase">
 				Etapa {pageNumber}
 			</p>
 			{#if field.label}
@@ -61,7 +61,7 @@
 			{/if}
 			<div class="mt-1 flex flex-wrap gap-1.5 text-xs">
 				{#if conditionText}
-					<span class="max-w-full truncate rounded bg-white px-1.5 py-0.5 text-indigo-700">
+					<span class="max-w-full truncate rounded bg-white px-1.5 py-0.5 text-brand-800">
 						Aparece se {conditionText}
 					</span>
 				{/if}
@@ -104,7 +104,7 @@
 	</div>
 
 	{#if expanded}
-		<div class="space-y-3 border-t border-indigo-100 p-4">
+		<div class="space-y-3 border-t border-brand-100 p-4">
 			<input
 				type="text"
 				bind:value={field.label}
@@ -130,7 +130,7 @@
 				As perguntas abaixo desta etapa, até a próxima etapa, aparecem juntas em uma página.
 			</p>
 
-			<div class="border-t border-indigo-100 pt-3">
+			<div class="border-t border-brand-100 pt-3">
 				<ConditionEditor
 					bind:condition={field.condition}
 					{candidates}
@@ -144,7 +144,7 @@
 				</ul>
 			{/if}
 
-			<div class="flex justify-end border-t border-indigo-100 pt-3">
+			<div class="flex justify-end border-t border-brand-100 pt-3">
 				<button
 					type="button"
 					class="rounded px-2 py-1 text-sm text-red-600 hover:bg-red-50"

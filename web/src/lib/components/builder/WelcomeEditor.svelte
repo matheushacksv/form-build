@@ -17,7 +17,7 @@
 	} = $props();
 
 	const inputClass =
-		'mt-1 w-full rounded-lg border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500';
+		'mt-1 w-full rounded-lg border-gray-300 text-sm focus:border-brand-500 focus:ring-brand-500';
 </script>
 
 <div class="space-y-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
@@ -29,7 +29,7 @@
 				welcome.enabled = e.currentTarget.checked;
 				if (welcome.enabled) onpreview();
 			}}
-			class="mt-0.5 rounded border-gray-300 text-indigo-600"
+			class="mt-0.5 rounded border-gray-300 text-brand-800"
 		/>
 		<span>
 			<span class="font-medium">Tela de boas-vindas</span>

@@ -40,7 +40,7 @@
 	}
 
 	const inputClass =
-		'w-full rounded-lg border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500';
+		'w-full rounded-lg border-gray-300 text-sm focus:border-brand-500 focus:ring-brand-500';
 </script>
 
 <div class="text-sm text-gray-700">
@@ -56,7 +56,7 @@
 				type="button"
 				onclick={() => fileInput?.click()}
 				disabled={uploading}
-				class="text-indigo-600 hover:text-indigo-800 disabled:opacity-50"
+				class="text-brand-800 hover:text-brand-900 disabled:opacity-50"
 			>
 				{uploading ? 'Enviando…' : 'Trocar'}
 			</button>
@@ -78,7 +78,7 @@
 				type="button"
 				onclick={() => fileInput?.click()}
 				disabled={uploading}
-				class="shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 hover:border-indigo-400 hover:bg-indigo-50 disabled:opacity-50"
+				class="shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 hover:border-brand-400 hover:bg-brand-50 disabled:opacity-50"
 			>
 				{uploading ? 'Enviando…' : 'Enviar imagem'}
 			</button>
