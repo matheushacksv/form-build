@@ -245,7 +245,7 @@ export function playEffect(effect: Effect | undefined, from?: Element | null): v
 	if (typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches)
 		return;
 	clearLayer();
-	// On <body>: the form card has a backdrop filter that would trap and clip a fixed child.
+	// On <body>: the form card clips its content, and a step in transition would trap a fixed child.
 	const root = document.createElement('div');
 	root.setAttribute('aria-hidden', 'true');
 	root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:50;overflow:hidden';

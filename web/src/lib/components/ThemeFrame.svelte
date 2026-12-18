@@ -54,7 +54,7 @@
 			/>
 		{/if}
 		<div
-			class="w-full overflow-hidden rounded-(--fb-card-radius) border border-(--fb-card-line) bg-(--fb-card) shadow-2xl shadow-black/20 backdrop-blur-xl"
+			class="fb-glass w-full overflow-hidden rounded-(--fb-card-radius) border border-(--fb-card-line) shadow-2xl shadow-black/20"
 		>
 			{#if cover}
 				<img src={cover} alt="" class="w-full object-cover {preview ? 'h-24' : 'h-40 sm:h-52'}" />

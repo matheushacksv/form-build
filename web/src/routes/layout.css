@@ -151,22 +151,46 @@
 	);
 }
 
-/* Main call to action: a slow glow in the theme color. */
+/* The form card: a soft tint of the theme color, as if glass over the page glow. Plain
+   gradients on purpose: a backdrop-filter here is redrawn on every scrolled or animated
+   frame, which is what made the form feel heavy. */
+.fb-glass {
+	background:
+		linear-gradient(var(--fb-card), var(--fb-card)),
+		linear-gradient(
+			to bottom,
+			color-mix(in srgb, var(--fb-primary) 14%, var(--fb-bg)),
+			var(--fb-bg) min(100%, 640px)
+		);
+}
+
+/* Main call to action: a slow glow in the theme color. The bigger shadow sits still on a
+   layer of its own and only its opacity moves, so no frame has to be repainted. */
 @keyframes fb-glow {
-	0%,
-	100% {
-		box-shadow: 0 8px 24px -10px var(--fb-glow);
+	from {
+		opacity: 0;
 	}
-	50% {
-		box-shadow: 0 12px 36px -6px var(--fb-glow);
+	to {
+		opacity: 1;
 	}
 }
 .fb-cta {
+	position: relative;
 	box-shadow: 0 8px 24px -10px var(--fb-glow);
-	animation: fb-glow 2.4s ease-in-out infinite;
+}
+.fb-cta::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	pointer-events: none;
+	box-shadow: 0 12px 36px -6px var(--fb-glow);
+	opacity: 0;
+	will-change: opacity;
+	animation: fb-glow 1.2s ease-in-out infinite alternate;
 }
 @media (prefers-reduced-motion: reduce) {
-	.fb-cta {
+	.fb-cta::after {
 		animation: none;
 	}
 }

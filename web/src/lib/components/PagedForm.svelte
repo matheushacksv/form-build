@@ -121,7 +121,8 @@
 		direction = i < index ? -1 : 1;
 		currentKey = pages[i]?.key ?? null;
 		pageErrors = {};
-		topEl?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+		// At once: gliding up while the new step fades in makes two motions fight.
+		topEl?.scrollIntoView({ block: 'start', behavior: 'instant' });
 		focusFirst();
 	}
 
@@ -157,7 +158,7 @@
 		if (after.some((q) => isBlock(q) && visible.has(q.id))) return;
 		clearTimeout(autoAdvance);
 		// A reaction needs time to be read.
-		autoAdvance = setTimeout(next, option.reaction ? 1300 : 280);
+		autoAdvance = setTimeout(next, option.reaction ? 900 : 220);
 	}
 	$effect(() => () => clearTimeout(autoAdvance));
 

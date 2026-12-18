@@ -42,7 +42,7 @@
 	onclick={(e) => {
 		if (e.target === dialog && !busyId) onclose();
 	}}
-	class="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-3xl rounded-[14px] border border-gray-200 bg-white p-0 text-gray-900 shadow-[0_20px_48px_rgba(0,0,0,0.18)] backdrop:bg-black/50 backdrop:backdrop-blur-[2px]"
+	class="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-3xl rounded-[14px] border border-gray-200 bg-white p-0 text-gray-900 shadow-[0_20px_48px_rgba(0,0,0,0.18)] backdrop:bg-black/50"
 >
 	{#if open}
 		<div class="p-6">

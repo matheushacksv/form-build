@@ -39,7 +39,7 @@
 	onclick={(e) => {
 		if (e.target === dialog) oncancel();
 	}}
-	class="m-auto w-[calc(100%-2rem)] max-w-md rounded-[14px] border border-gray-200 bg-white p-0 text-gray-900 shadow-[0_20px_48px_rgba(0,0,0,0.18)] backdrop:bg-black/50 backdrop:backdrop-blur-[2px]"
+	class="m-auto w-[calc(100%-2rem)] max-w-md rounded-[14px] border border-gray-200 bg-white p-0 text-gray-900 shadow-[0_20px_48px_rgba(0,0,0,0.18)] backdrop:bg-black/50"
 >
 	<div class="p-6">
 		<h2 id="paths-title" class="text-lg font-semibold tracking-tight">

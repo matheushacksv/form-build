@@ -30,7 +30,7 @@
 		// A click on the backdrop lands on the <dialog> itself.
 		if (e.target === dialog) confirmState.answer(false);
 	}}
-	class="m-auto w-[calc(100%-2rem)] max-w-md rounded-[14px] border border-gray-200 bg-white p-0 text-gray-900 shadow-[0_20px_48px_rgba(0,0,0,0.18)] backdrop:bg-black/50 backdrop:backdrop-blur-[2px]"
+	class="m-auto w-[calc(100%-2rem)] max-w-md rounded-[14px] border border-gray-200 bg-white p-0 text-gray-900 shadow-[0_20px_48px_rgba(0,0,0,0.18)] backdrop:bg-black/50"
 >
 	{#if pending}
 		<div class="p-6">

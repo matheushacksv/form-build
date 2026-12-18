@@ -803,7 +803,7 @@
 {:else if !form}
 	<main class="mx-auto max-w-3xl px-4 py-10 text-gray-500">Carregando…</main>
 {:else}
-	<div class="sticky top-0 z-10 border-b border-gray-200 bg-white/95 backdrop-blur">
+	<div class="sticky top-0 z-10 border-b border-gray-200 bg-white">
 		<div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
 			<div class="flex flex-wrap items-center gap-3">
 				<a href={resolve('/(app)')} class="text-sm text-gray-500 hover:text-gray-800">
