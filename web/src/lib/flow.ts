@@ -5,6 +5,8 @@ import { buildPages, evaluateCondition, visibleFieldIds, visiblePages } from './
 import type { Answers, FormPage } from './conditions.ts';
 import { pickEnding, type Ending, type EndingVariant } from './ending.ts';
 import {
+	fieldTitle,
+	isQuestion,
 	OPERATORS_BY_TYPE,
 	conditionSummary,
 	isChoice,
@@ -30,6 +32,8 @@ export interface FlowPage {
 	number: number;
 	title: string;
 	questionCount: number;
+	/** Questions plus content blocks. */
+	itemCount: number;
 	labels: string[];
 	conditional: boolean;
 	someQuestionConditional: boolean;
@@ -176,8 +180,9 @@ function toFlowPage(
 		key: p.key,
 		number,
 		title: pageTitle(p, number),
-		questionCount: p.questions.length,
-		labels: p.questions.slice(0, 3).map((q) => q.label.trim() || 'Pergunta sem título'),
+		questionCount: p.questions.filter(isQuestion).length,
+		itemCount: p.questions.length,
+		labels: p.questions.slice(0, 3).map((q) => fieldTitle(q) || 'Pergunta sem título'),
 		conditional,
 		someQuestionConditional: p.questions.some((q) => hasRules(q.condition)),
 		edgeLabel: conditional ? `Se ${conditionSummary(shown, fields)}` : '',
@@ -487,7 +492,7 @@ export function conditionFields(fields: Field[], variants: EndingVariant[]): Fie
 	const add = (c: Condition | undefined) => c?.rules.forEach((r) => used.add(r.field));
 	for (const f of fields) add(f.condition);
 	for (const v of variants) add(v.condition);
-	return fields.filter((f) => used.has(f.id) && f.type !== 'page');
+	return fields.filter((f) => used.has(f.id) && isQuestion(f));
 }
 
 // ---------- warnings ----------
@@ -504,7 +509,7 @@ function ruleImpossible(
 ): boolean {
 	const idx = fields.findIndex((f) => f.id === r.field);
 	const target = idx >= 0 ? fields[idx] : undefined;
-	if (!target || target.type === 'page' || idx >= ownerIndex) {
+	if (!target || !isQuestion(target) || idx >= ownerIndex) {
 		return !evaluateCondition({ logic: 'all', rules: [r] }, {});
 	}
 	if (
@@ -526,7 +531,7 @@ export function conditionNeverTrue(c: Condition, fields: Field[], ownerIndex: nu
 function usesLaterQuestion(c: Condition, fields: Field[], ownerIndex: number): boolean {
 	return c.rules.some((r) => {
 		const idx = fields.findIndex((f) => f.id === r.field);
-		return idx >= ownerIndex && fields[idx]?.type !== 'page' && idx >= 0;
+		return idx >= 0 && idx >= ownerIndex && isQuestion(fields[idx]);
 	});
 }
 
@@ -573,7 +578,7 @@ export function flowWarnings(
 				out.push({
 					id: `later:${q.id}`,
 					nodeId: node,
-					text: `A condição da pergunta "${q.label.trim() || q.id}" (em ${name}) usa uma pergunta que vem depois dela.`
+					text: `A condição da pergunta "${fieldTitle(q) || q.id}" (em ${name}) usa uma pergunta que vem depois dela.`
 				});
 			}
 		}

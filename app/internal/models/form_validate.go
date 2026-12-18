@@ -82,6 +82,15 @@ func ValidateFields(fields []Field) []string {
 
 		if f.Type == FieldPage {
 			validatePage(fields, i, p, add)
+		} else if f.Type == FieldBlock {
+			if f.Label != "" || f.Description != "" || f.Placeholder != "" || f.Required || len(f.Options) > 0 || f.MinLength != nil || f.MaxLength != nil || f.Min != nil || f.Max != nil || f.Display != "" || f.Step != nil || f.Prefix != "" || f.Suffix != "" || f.DefaultCountry != "" {
+				add(p, "a block only accepts id, content and condition")
+			}
+			if f.Block == nil {
+				add(p+".block", "is required")
+			} else {
+				validateBlock(f.Block, p+".block", add)
+			}
 		} else {
 			if _, ok := operatorsByType[f.Type]; !ok {
 				add(p+".type", "unknown type %q", f.Type)
@@ -91,6 +100,10 @@ func ValidateFields(fields []Field) []string {
 			}
 			validateOptions(f, p, add)
 			validateLimits(f, p, add)
+			validateNumberDisplay(f, p, add)
+			if f.Block != nil {
+				add(p+".block", "only allowed for block")
+			}
 			if f.Type == FieldHidden {
 				validateHidden(f, p, add)
 			}
@@ -119,11 +132,67 @@ func ValidateFields(fields []Field) []string {
 func validatePage(fields []Field, i int, p string, add func(string, string, ...any)) {
 	f := &fields[i]
 	if f.Required || len(f.Options) > 0 || f.Placeholder != "" || f.DefaultCountry != "" ||
-		f.MinLength != nil || f.MaxLength != nil || f.Min != nil || f.Max != nil {
+		f.MinLength != nil || f.MaxLength != nil || f.Min != nil || f.Max != nil || f.Display != "" || f.Step != nil || f.Prefix != "" || f.Suffix != "" || f.Block != nil {
 		add(p, "a page only accepts label, description and condition")
 	}
 	if i+1 == len(fields) || fields[i+1].Type == FieldPage {
 		add(p, "page has no questions")
+	}
+}
+
+func validateNumberDisplay(f *Field, p string, add func(string, string, ...any)) {
+	if f.Display == "" {
+		if f.Step != nil || f.Prefix != "" || f.Suffix != "" {
+			add(p+".display", "only allowed for slider")
+		}
+		return
+	}
+	if f.Type != FieldNumber {
+		add(p+".display", "only allowed for number")
+		return
+	}
+	switch f.Display {
+	case "stars", "nps", "faces", "slider":
+	default:
+		add(p+".display", "unknown display %q", f.Display)
+		return
+	}
+	if f.Min == nil || f.Max == nil {
+		add(p+".display", "needs min and max")
+		return
+	}
+	if *f.Min >= *f.Max {
+		add(p+".display", "min must be less than max")
+	}
+	switch f.Display {
+	case "stars":
+		if *f.Min != 1 || *f.Max < 3 || *f.Max > 10 {
+			add(p+".display", "must be between min 1 and max 3..10")
+		}
+	case "nps":
+		if *f.Min != 0 || *f.Max != 10 {
+			add(p+".display", "must be between min 0 and max 10")
+		}
+	case "faces":
+		if *f.Min != 1 || *f.Max != 5 {
+			add(p+".display", "must be between min 1 and max 5")
+		}
+	case "slider":
+		if f.Step != nil && *f.Step <= 0 {
+			add(p+".step", "must be > 0")
+		}
+		if f.Step != nil && *f.Step > 0 && (*f.Max-*f.Min) / *f.Step > 1000 {
+			add(p+".step", "at most 1000 steps allowed")
+		}
+	}
+	if f.Display != "slider" && (f.Step != nil || f.Prefix != "" || f.Suffix != "") {
+		add(p+".display", "step, prefix and suffix only allowed for slider")
+	}
+	if len([]rune(f.Prefix)) > 12 {
+		add(p+".prefix", "must be at most 12 characters")
+	}
+	if len([]rune(f.Suffix)) > 12 {
+		add(p+".suffix", "must be at most 12 characters")
 	}
 }
 
@@ -169,6 +238,12 @@ func validateOptions(f *Field, p string, add func(string, string, ...any)) {
 		seen[o.Value] = true
 		if o.Label == "" {
 			add(op+".label", "is required")
+		}
+		if len([]rune(o.Icon)) > 16 {
+			add(op+".icon", "must be at most 16 characters")
+		}
+		for _, problem := range validateImageURL(o.ImageURL) {
+			add(op+".image_url", "%s", problem)
 		}
 	}
 }
@@ -221,6 +296,10 @@ func validateCondition(c *Condition, earlier map[string]*Field, p string, add fu
 		}
 		if target.Type == FieldPage {
 			add(rp+".field", "%q is a page, not a question", r.Field)
+			continue
+		}
+		if target.Type == FieldBlock {
+			add(rp+".field", "%q is a block, not a question", r.Field)
 			continue
 		}
 		if !slices.Contains(operatorsByType[target.Type], r.Operator) {

@@ -187,22 +187,26 @@
 		>
 			<span class="block text-sm font-semibold text-gray-900">{p.title}</span>
 			<span class="block text-xs text-gray-500">
-				{p.questionCount}
-				{onePerScreen
-					? p.questionCount === 1
-						? 'tela'
-						: 'telas'
-					: p.questionCount === 1
-						? 'pergunta'
-						: 'perguntas'}
+				{#if p.questionCount === 0 && p.itemCount > 0}
+					Só conteúdo
+				{:else}
+					{p.questionCount}
+					{onePerScreen
+						? p.questionCount === 1
+							? 'tela'
+							: 'telas'
+						: p.questionCount === 1
+							? 'pergunta'
+							: 'perguntas'}
+				{/if}
 			</span>
 			{#if p.labels.length}
 				<ul class="mt-1.5 space-y-0.5 text-xs text-gray-700">
 					{#each p.labels as l, i (i)}
 						<li class="truncate">• {l}</li>
 					{/each}
-					{#if p.questionCount > p.labels.length}
-						<li class="text-gray-400">… e mais {p.questionCount - p.labels.length}</li>
+					{#if p.itemCount > p.labels.length}
+						<li class="text-gray-400">… e mais {p.itemCount - p.labels.length}</li>
 					{/if}
 				</ul>
 			{/if}

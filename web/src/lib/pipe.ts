@@ -1,7 +1,8 @@
 // Answer piping ("Obrigado, {nome}!") and hidden fields filled from the URL.
+import type { Block } from './blocks.ts';
 import { isEmptyAnswer, visibleFieldIds, type Answers } from './conditions.ts';
 import type { Ending } from './ending.ts';
-import type { Field } from './forms.ts';
+import { isQuestion, type Field } from './forms.ts';
 import { formatAnswer } from './responses.ts';
 
 const PLACEHOLDER = /\{([a-z][a-z0-9_]*)\}/g;
@@ -10,7 +11,7 @@ const MAX_HIDDEN_LENGTH = 1000;
 /** Resolves {id} to the readable answer ('' when unanswered or hidden by a condition). */
 function resolver(fields: Field[], answers: Answers): (id: string) => string | undefined {
 	const visible = visibleFieldIds(fields, answers);
-	const byId = new Map(fields.filter((f) => f.type !== 'page').map((f) => [f.id, f]));
+	const byId = new Map(fields.filter(isQuestion).map((f) => [f.id, f]));
 	return (id) => {
 		const f = byId.get(id);
 		if (!f) return undefined;
@@ -35,11 +36,39 @@ function pipeUrl(url: string, resolve: (id: string) => string | undefined): stri
 	return url.slice(0, cut) + tail;
 }
 
+const blockTexts = (b: Block | undefined): string[] =>
+	b
+		? [b.title, b.text, ...(b.items ?? []).flatMap((i) => [i.title, i.text])].filter(
+				(t): t is string => !!t
+			)
+		: [];
+
+function pipeBlock(b: Block, resolve: (id: string) => string | undefined): Block {
+	return {
+		...b,
+		...(b.title ? { title: pipeText(b.title, resolve) } : {}),
+		...(b.text ? { text: pipeText(b.text, resolve) } : {}),
+		...(b.items
+			? {
+					items: b.items.map((i) => ({
+						title: pipeText(i.title, resolve),
+						...(i.text ? { text: pipeText(i.text, resolve) } : {})
+					}))
+				}
+			: {})
+	};
+}
+
 /** Fields (and pages) with {field_id} placeholders in label/description replaced by answers. */
 export function pipeFields(fields: Field[], answers: Answers): Field[] {
-	if (!fields.some((f) => f.label.includes('{') || f.description?.includes('{'))) return fields;
+	const hasBrace = (f: Field) =>
+		f.label.includes('{') ||
+		f.description?.includes('{') ||
+		blockTexts(f.block).some((t) => t.includes('{'));
+	if (!fields.some(hasBrace)) return fields;
 	const resolve = resolver(fields, answers);
 	return fields.map((f) => {
+		if (f.block) return hasBrace(f) ? { ...f, block: pipeBlock(f.block, resolve) } : f;
 		const label = pipeText(f.label, resolve);
 		const description = f.description ? pipeText(f.description, resolve) : f.description;
 		return label === f.label && description === f.description ? f : { ...f, label, description };
@@ -50,7 +79,13 @@ export function pipeFields(fields: Field[], answers: Answers): Field[] {
 export function pipeEnding(ending: Ending, fields: Field[], answers: Answers): Ending {
 	const resolve = resolver(fields, answers);
 	const out: Ending = { ...ending };
-	for (const k of ['title', 'message', 'button_label'] as const) {
+	for (const k of [
+		'title',
+		'message',
+		'button_label',
+		'whatsapp_message',
+		'whatsapp_label'
+	] as const) {
 		if (out[k]) out[k] = pipeText(out[k], resolve);
 	}
 	for (const k of ['button_url', 'redirect_url'] as const) {

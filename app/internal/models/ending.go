@@ -40,6 +40,13 @@ type Ending struct {
 	// Optional call-to-action button; label and URL go together.
 	ButtonLabel string `json:"button_label,omitempty"`
 	ButtonURL   string `json:"button_url,omitempty"`
+	// WhatsApp button: E.164 number, opening message ({field_id} allowed) and button
+	// text ("" means the default).
+	WhatsappNumber  string `json:"whatsapp_number,omitempty"`
+	WhatsappMessage string `json:"whatsapp_message,omitempty"`
+	WhatsappLabel   string `json:"whatsapp_label,omitempty"`
+	// Confetti plays when the screen opens.
+	Confetti bool `json:"confetti,omitempty"`
 	// HideSubmitAnother removes the "submit another response" link.
 	HideSubmitAnother bool `json:"hide_submit_another,omitempty"`
 
@@ -95,11 +102,11 @@ func ValidateEnding(e Ending) []string {
 		if len([]rune(e.Message)) > maxEndingMessage {
 			add("message", "must be at most %d characters", maxEndingMessage)
 		}
-		if !UploadPathPattern.MatchString(e.ImageURL) {
-			checkURL("image_url", e.ImageURL)
+		for _, problem := range validateImageURL(e.ImageURL) {
+			add("image_url", "%s", problem)
 		}
-		if u := checkURL("video_url", e.VideoURL); u != nil && !isSupportedVideo(u) {
-			add("video_url", "must be a YouTube or Vimeo link, or a .mp4/.webm/.ogg file")
+		for _, problem := range validateVideoURL(e.VideoURL) {
+			add("video_url", "%s", problem)
 		}
 		checkTemplateURL("button_url", e.ButtonURL)
 		if len([]rune(e.ButtonLabel)) > maxEndingLabel {
@@ -108,6 +115,7 @@ func ValidateEnding(e Ending) []string {
 		if (strings.TrimSpace(e.ButtonLabel) == "") != (e.ButtonURL == "") {
 			add("button", "label and link go together")
 		}
+		validateWhatsApp(e, add)
 		if e.RedirectURL != "" {
 			add("redirect_url", "only allowed when type is redirect")
 		}
@@ -121,6 +129,48 @@ func ValidateEnding(e Ending) []string {
 		add("type", "unknown type %q", e.Type)
 	}
 	return errs
+}
+
+func validateImageURL(raw string) []string {
+	if raw == "" || UploadPathPattern.MatchString(raw) {
+		return nil
+	}
+	if _, ok := parseHTTPURL(raw); !ok {
+		return []string{errNotHTTPLink}
+	}
+	return nil
+}
+
+func validateVideoURL(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	u, ok := parseHTTPURL(raw)
+	if !ok {
+		return []string{errNotHTTPLink}
+	}
+	if !isSupportedVideo(u) {
+		return []string{"must be a YouTube or Vimeo link, or a .mp4/.webm/.ogg file"}
+	}
+	return nil
+}
+
+func validateWhatsApp(e Ending, add func(string, string, ...any)) {
+	if e.WhatsappNumber == "" {
+		if e.WhatsappMessage != "" || e.WhatsappLabel != "" {
+			add("whatsapp_number", "is required")
+		}
+		return
+	}
+	if !phonePattern.MatchString(e.WhatsappNumber) {
+		add("whatsapp_number", "must be a phone number with country code")
+	}
+	if len([]rune(e.WhatsappMessage)) > 1000 {
+		add("whatsapp_message", "must be at most 1000 characters")
+	}
+	if len([]rune(e.WhatsappLabel)) > 60 {
+		add("whatsapp_label", "must be at most 60 characters")
+	}
 }
 
 // placeholderBeforeQuery reports whether a placeholder sits in the scheme, host

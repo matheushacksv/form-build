@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { confirmDialog, copyText, toast } from '#lib/feedback.svelte.ts';
 	import { api } from '#lib/api.ts';
-	import type { Field } from '#lib/forms.ts';
+	import { isQuestion, type Field } from '#lib/forms.ts';
 	import {
 		attemptsLabel,
 		deliveryStatusLabel,
@@ -66,7 +66,7 @@
 	const meta = $derived(items.find((x) => x.kind === 'meta'));
 	const nameChoices = $derived(fields.filter((f) => f.type === 'short_text'));
 	const stages = $derived(pipelines.find((p) => String(p.id) === pipelineId)?.stages ?? []);
-	const chips = $derived(fields.filter((f) => f.type !== 'page'));
+	const chips = $derived(fields.filter(isQuestion));
 	const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 	const timeOnly = new Intl.DateTimeFormat('pt-BR', { timeStyle: 'short' });
 

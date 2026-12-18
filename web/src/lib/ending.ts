@@ -17,6 +17,13 @@ export interface Ending {
 	video_url?: string;
 	button_label?: string;
 	button_url?: string;
+	/** WhatsApp button: E.164 number ("+5511999998888"), opening message and button text. */
+	whatsapp_number?: string;
+	/** Accepts {field_id}; filled before being URL-encoded. */
+	whatsapp_message?: string;
+	whatsapp_label?: string;
+	/** Confetti when the screen opens. */
+	confetti?: boolean;
 	hide_submit_another?: boolean;
 	redirect_url?: string;
 }
@@ -81,11 +88,15 @@ export function cleanEnding(e: Ending): Ending {
 		'image_url',
 		'video_url',
 		'button_label',
-		'button_url'
+		'button_url',
+		'whatsapp_number',
+		'whatsapp_message',
+		'whatsapp_label'
 	] as const) {
 		const v = e[key]?.trim();
 		if (v) out[key] = v;
 	}
+	if (e.confetti) out.confetti = true;
 	if (e.hide_submit_another) out.hide_submit_another = true;
 	return out;
 }
@@ -153,6 +164,9 @@ const ENDING_ERROR_TEXT: Record<string, string> = {
 	button: 'Preencha o texto e o link do botão (ou deixe os dois vazios).',
 	button_url: 'Link do botão inválido: use um endereço completo, começando com https://.',
 	button_label: 'O texto do botão é longo demais.',
+	whatsapp_number: 'Informe um telefone com código do país para o botão do WhatsApp.',
+	whatsapp_message: 'A mensagem do WhatsApp é longa demais.',
+	whatsapp_label: 'O texto do botão do WhatsApp é longo demais.',
 	redirect_url: 'Informe um endereço completo para o redirecionamento, começando com https://.',
 	type: 'Tipo de tela final inválido.'
 };
@@ -201,6 +215,9 @@ export function variantEndingErrors(problems: string[], index: number): string[]
 						redirect_url: 'Informe um endereço completo para o redirecionamento.',
 						button_url: 'Link do botão inválido.',
 						button: 'Preencha o texto e o link do botão ou deixe ambos vazios.',
+						whatsapp_number: 'Informe um telefone com código do país para o WhatsApp.',
+						whatsapp_message: 'A mensagem do WhatsApp é longa demais.',
+						whatsapp_label: 'O texto do botão do WhatsApp é longo demais.',
 						image_url: 'Imagem inválida.',
 						video_url: 'Link do vídeo inválido.',
 						title: 'O título da tela final é longo demais.',
@@ -209,4 +226,12 @@ export function variantEndingErrors(problems: string[], index: number): string[]
 				)[path] ?? `${path}: ${message}`
 			);
 		});
+}
+
+/** WhatsApp link for an ending whose message already has its {id} values filled in. */
+export function whatsappUrl(ending: Ending): string | undefined {
+	const digits = ending.whatsapp_number?.replace(/\D/g, '');
+	if (!digits || digits.length < 8 || digits.length > 15) return undefined;
+	const message = ending.whatsapp_message?.trim();
+	return `https://wa.me/${digits}${message ? `?text=${encodeURIComponent(message)}` : ''}`;
 }

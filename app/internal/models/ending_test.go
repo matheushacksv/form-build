@@ -45,6 +45,27 @@ func TestValidateEnding(t *testing.T) {
 	}
 }
 
+func TestValidateEndingWhatsApp(t *testing.T) {
+	cases := []struct {
+		ending Ending
+		want   string
+	}{
+		{Ending{WhatsappNumber: "+5511999998888"}, ""},
+		{Ending{WhatsappNumber: "123", WhatsappMessage: strings.Repeat("a", 1001)}, "must be a phone number with country code"},
+		{Ending{WhatsappLabel: "Chat"}, "ending.whatsapp_number: is required"},
+		{Ending{Type: EndingRedirect, RedirectURL: "https://example.com", WhatsappLabel: strings.Repeat("a", 61)}, ""},
+	}
+	for _, tc := range cases {
+		errs := strings.Join(ValidateEnding(tc.ending), "\n")
+		if tc.want != "" && !strings.Contains(errs, tc.want) {
+			t.Errorf("want %q, got %s", tc.want, errs)
+		}
+		if tc.want == "" && errs != "" {
+			t.Errorf("valid ending: %s", errs)
+		}
+	}
+}
+
 func TestValidateFieldsDefaultCountry(t *testing.T) {
 	ok := ValidateFields([]Field{{ID: "p", Type: FieldPhone, Label: "Tel", DefaultCountry: "PT"}})
 	if len(ok) != 0 {

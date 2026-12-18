@@ -16,6 +16,9 @@
 	import ConditionEditor from './ConditionEditor.svelte';
 	import PathsDialog from './PathsDialog.svelte';
 	import VariablesHint from './VariablesHint.svelte';
+	import { assetUrl } from '#lib/ending.ts';
+	import ImageInput from './ImageInput.svelte';
+	import ScaleSettings from './ScaleSettings.svelte';
 
 	let {
 		field = $bindable(),
@@ -67,10 +70,21 @@
 	);
 
 	let pathsOpen = $state(false);
+	// Options whose emoji/image controls are open, by option value.
+	let extrasOpen = $state<Record<string, boolean>>({});
 	const pathCount = $derived(pathOptions(field).length);
 
 	function changeType(type: FieldType) {
+		const hadDisplay = !!field.display;
 		field.type = type;
+		field.display = undefined;
+		field.step = undefined;
+		field.prefix = undefined;
+		field.suffix = undefined;
+		if (hadDisplay) {
+			field.min = undefined;
+			field.max = undefined;
+		}
 		if (type === 'hidden') {
 			field.required = false;
 			field.condition = undefined;
@@ -222,6 +236,23 @@
 							/>
 							<button
 								type="button"
+								class="{smallButton} grid size-8 shrink-0 place-items-center overflow-hidden {extrasOpen[
+									option.value
+								]
+									? 'bg-gray-100'
+									: ''}"
+								aria-expanded={!!extrasOpen[option.value]}
+								aria-label="Imagem ou emoji da opção {oi + 1}"
+								onclick={() => (extrasOpen[option.value] = !extrasOpen[option.value])}
+							>
+								{#if option.image_url && assetUrl(option.image_url)}<img
+										src={assetUrl(option.image_url)}
+										alt=""
+										class="size-full object-cover"
+									/>{:else if option.icon}{option.icon}{:else}🖼{/if}
+							</button>
+							<button
+								type="button"
 								class={smallButton}
 								disabled={(field.options?.length ?? 0) <= 1}
 								onclick={() => field.options?.splice(oi, 1)}
@@ -230,6 +261,20 @@
 								✕
 							</button>
 						</div>
+						{#if extrasOpen[option.value]}
+							<div class="ml-7 flex flex-wrap items-center gap-2">
+								<label class="flex items-center gap-2 text-sm text-gray-700">
+									Emoji
+									<input
+										maxlength="16"
+										value={option.icon ?? ''}
+										oninput={(e) => (option.icon = e.currentTarget.value || undefined)}
+										class="w-24 rounded border-gray-300 text-sm"
+									/>
+								</label>
+								<ImageInput bind:value={option.image_url} label="Imagem da opção" />
+							</div>
+						{/if}
 					{/each}
 					<button
 						type="button"
@@ -240,6 +285,8 @@
 					</button>
 				</div>
 			{/if}
+
+			{#if field.type === 'number'}<ScaleSettings bind:field {inputClass} />{/if}
 
 			{#if oncreatepaths && canCreatePaths(field)}
 				<div class="mt-3 rounded-lg border border-brand-100 bg-brand-50/50 p-3">
@@ -317,7 +364,7 @@
 						</label>
 					{/if}
 
-					{#if isText(field.type) || field.type === 'number'}
+					{#if isText(field.type) || (field.type === 'number' && !field.display)}
 						<label class="text-sm text-gray-700 sm:col-span-2">
 							Texto de exemplo (placeholder)
 							<input type="text" bind:value={field.placeholder} class="mt-1 {inputClass}" />
@@ -343,7 +390,7 @@
 								class="mt-1 {inputClass}"
 							/>
 						</label>
-					{:else if field.type === 'number'}
+					{:else if field.type === 'number' && !field.display}
 						<label class="text-sm text-gray-700">
 							Valor mínimo
 							<input type="number" step="any" bind:value={field.min} class="mt-1 {inputClass}" />

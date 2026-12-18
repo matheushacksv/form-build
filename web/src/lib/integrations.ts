@@ -1,4 +1,4 @@
-import type { Field, FieldType } from './forms.ts';
+import { isQuestion, type Field, type FieldType } from './forms.ts';
 
 export type IntegrationKind = 'webhook' | 'pipedrive' | 'meta';
 export type Integration = {
@@ -74,7 +74,7 @@ const COMPATIBLE: Record<'name' | 'email' | 'phone', FieldType> = {
 
 /** Mappable fields (no pages/hidden), with the compatible type first. */
 export function mappableFields(fields: Field[], slot: keyof typeof COMPATIBLE): Field[] {
-	const ok = fields.filter((f) => f.type !== 'page' && f.type !== 'hidden');
+	const ok = fields.filter((f) => isQuestion(f) && f.type !== 'hidden');
 	const want = COMPATIBLE[slot];
 	return [...ok.filter((f) => f.type === want), ...ok.filter((f) => f.type !== want)];
 }
@@ -120,8 +120,7 @@ export const GROUP_LABEL: Record<TargetGroup, string> = {
 export const NAME_TARGET = 'person.name';
 
 /** Form questions that can feed Pipedrive (hidden allowed, pages not). */
-export const mappableQuestions = (fields: Field[]): Field[] =>
-	fields.filter((f) => f.type !== 'page');
+export const mappableQuestions = (fields: Field[]): Field[] => fields.filter(isQuestion);
 
 export function sourceLabel(fieldId: string, fields: Field[]): string {
 	return (

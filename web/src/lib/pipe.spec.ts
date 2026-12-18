@@ -23,6 +23,27 @@ const fields: Field[] = [
 	}
 ];
 
+describe('pipeFields in blocks', () => {
+	const block: Field = {
+		id: 'b1',
+		type: 'block',
+		label: '',
+		required: false,
+		block: {
+			kind: 'benefits',
+			title: 'Olá, {nome}',
+			text: 'Para {nome}',
+			items: [{ title: 'Plano {plano}', text: '{nome} {desconhecido}' }]
+		}
+	};
+	it('replaces {id} in title, text and items', () => {
+		const out = pipeFields([...fields, block], { nome: 'Ana', plano: 'op_a' }).at(-1)!;
+		expect(out.block?.title).toBe('Olá, Ana');
+		expect(out.block?.text).toBe('Para Ana');
+		expect(out.block?.items).toEqual([{ title: 'Plano Plano A', text: 'Ana {desconhecido}' }]);
+	});
+});
+
 describe('pipeFields', () => {
 	it('replaces known ids with readable answers and keeps unknown ones', () => {
 		const out = pipeFields(fields, { nome: 'Ana', plano: 'op_a' });

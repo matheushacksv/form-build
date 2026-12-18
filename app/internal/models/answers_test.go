@@ -271,3 +271,14 @@ func TestValidateAnswersHidden(t *testing.T) {
 		t.Fatalf("optional hidden: %v %v", cleaned, errs)
 	}
 }
+
+func TestValidateAnswersSkipsBlocksAndChecksDisplayWholeNumbers(t *testing.T) {
+	fields := []Field{{ID: "b", Type: FieldBlock, Required: true}, {ID: "rating", Type: FieldNumber, Label: "Rating", Required: true, Display: "stars", Min: floatPtr(1), Max: floatPtr(5)}, {ID: "later", Type: FieldShortText, Label: "Later", Required: true}}
+	_, errs := ValidateAnswers(fields, map[string]any{"b": "answer", "rating": 2.5})
+	joined := strings.Join(errs, "\n")
+	for _, want := range []string{"answers.b: unknown field", "answers.rating: has invalid value", "answers.later: is required"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("missing %q in %v", want, errs)
+		}
+	}
+}

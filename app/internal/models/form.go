@@ -121,6 +121,10 @@ const (
 	// whether the whole page is shown. Questions before the first page marker
 	// form an implicit first page.
 	FieldPage FieldType = "page"
+
+	// FieldBlock is not a question: it shows Field.Block between questions and only
+	// accepts an id, the block and a condition.
+	FieldBlock FieldType = "block"
 )
 
 // Field is one question of a form. Fields are rendered in slice order.
@@ -149,6 +153,17 @@ type Field struct {
 	Min *float64 `json:"min,omitempty"`
 	Max *float64 `json:"max,omitempty"`
 
+	// Display (number only) is how the number is picked: "" (typed), "stars", "nps",
+	// "faces" or "slider". Min and Max are required with it. The answer stays a number.
+	Display string `json:"display,omitempty"`
+	// Slider only: distance between values and the text around the value ("R$ ").
+	Step   *float64 `json:"step,omitempty"`
+	Prefix string   `json:"prefix,omitempty"`
+	Suffix string   `json:"suffix,omitempty"`
+
+	// Block is the content of a FieldBlock.
+	Block *Block `json:"block,omitempty"`
+
 	// Condition, when set, makes the field visible only if it evaluates true.
 	// A hidden field is never required.
 	Condition *Condition `json:"condition,omitempty"`
@@ -157,6 +172,9 @@ type Field struct {
 type Option struct {
 	Value string `json:"value"`
 	Label string `json:"label"`
+	// Shown on the choice card: a picture (http(s) link or "/files/<id>") or an emoji.
+	ImageURL string `json:"image_url,omitempty"`
+	Icon     string `json:"icon,omitempty"`
 }
 
 type Logic string

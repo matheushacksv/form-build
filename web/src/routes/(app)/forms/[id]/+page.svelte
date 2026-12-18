@@ -10,7 +10,9 @@
 	import { page } from '$app/state';
 	import { ApiError, api } from '#lib/api.ts';
 	import { duplicateForm } from '#lib/duplicate.ts';
+	import BlockCard from '#lib/components/builder/BlockCard.svelte';
 	import FieldEditor from '#lib/components/builder/FieldEditor.svelte';
+	import FieldPalette from '#lib/components/builder/FieldPalette.svelte';
 	import FormPreview from '#lib/components/builder/FormPreview.svelte';
 	import PageEditor from '#lib/components/builder/PageEditor.svelte';
 	import EndingEditor from '#lib/components/builder/EndingEditor.svelte';
@@ -56,13 +58,14 @@
 	} from '#lib/flow-edit.ts';
 	import { WELCOME_NODE, endingNodeId, pageNodeId } from '#lib/flow.ts';
 	import {
-		FIELD_TYPES,
 		STATUS_LABEL,
 		cleanField,
 		conditionSummary,
+		fieldTitle,
 		groupFieldErrors,
 		isChoice,
 		isPage,
+		isQuestion,
 		newOption,
 		slugify,
 		toEditorField,
@@ -72,6 +75,9 @@
 		type Field,
 		type Form
 	} from '#lib/forms.ts';
+	import { isBlock, newBlock, type BlockKind } from '#lib/blocks.ts';
+
+	type FieldPreset = Pick<Field, 'display' | 'min' | 'max' | 'step'>;
 
 	const AUTOSAVE_DELAY_MS = 800;
 
@@ -144,10 +150,10 @@
 		let q = 0;
 		let pg = implicitFirstPage ? 1 : 0;
 		// Hidden fields are not questions: they keep the previous number (not shown).
-		return fields.map((f) => (isPage(f) ? ++pg : f.type === 'hidden' ? q : ++q));
+		return fields.map((f) => (isPage(f) ? ++pg : f.type === 'hidden' || isBlock(f) ? q : ++q));
 	});
 	/** Questions before index i: the only valid condition targets for item i. */
-	const candidatesFor = (i: number) => cleanFields.slice(0, i).filter((f) => !isPage(f));
+	const candidatesFor = (i: number) => cleanFields.slice(0, i).filter(isQuestion);
 	let dirty = $derived(form !== null && JSON.stringify(payload()) !== savedSnapshot);
 	// Saved or unsaved edits that respondents do not see yet.
 	let pendingChanges = $derived(
@@ -364,7 +370,11 @@
 		panel = null;
 	}
 
-	function addField(type: FieldType, at = fields.length) {
+	function addField(
+		type: FieldType,
+		preset?: Pick<Field, 'display' | 'min' | 'max' | 'step'>,
+		at = fields.length
+	) {
 		const label = 'Nova pergunta';
 		const field = toEditorField(
 			{
@@ -372,10 +382,23 @@
 				type,
 				label,
 				required: false,
-				...(isChoice(type) ? { options: [newOption(1), newOption(2)] } : {})
+				...(isChoice(type) ? { options: [newOption(1), newOption(2)] } : {}),
+				...(preset ?? {})
 			},
 			true
 		);
+		fields.splice(at, 0, field);
+		void expand(field._key);
+	}
+
+	function addBlock(kind: BlockKind, at = fields.length) {
+		const field = toEditorField({
+			id: uniqueId(`bloco_${kind}`, takenIds()),
+			type: 'block',
+			label: '',
+			required: false,
+			block: newBlock(kind)
+		});
 		fields.splice(at, 0, field);
 		void expand(field._key);
 	}
@@ -400,7 +423,7 @@
 		const src = fields[i];
 		const copy = toEditorField(cleanField(src));
 		copy.id = uniqueId(src.id, takenIds());
-		copy.label = `${src.label} (cópia)`;
+		if (!isBlock(src)) copy.label = `${src.label} (cópia)`;
 		fields.splice(i + 1, 0, copy);
 		void expand(copy._key);
 	}
@@ -415,9 +438,9 @@
 		const dependents = fields.filter((f) => f.condition?.rules.some((r) => r.field === id));
 		const n = dependents.length;
 		const ok = await confirmDialog({
-			title: `Excluir "${fields[i].label || 'pergunta sem título'}"?`,
+			title: `Excluir "${fieldTitle(fields[i]) || (isBlock(fields[i]) ? 'conteúdo' : 'pergunta sem título')}"?`,
 			message: n
-				? `${n} ${n === 1 ? 'pergunta usa' : 'perguntas usam'} esta pergunta em condições; essas regras também serão removidas.`
+				? `${n} ${n === 1 ? 'pergunta usa' : 'perguntas usam'} ${isBlock(fields[i]) ? 'este conteúdo' : 'esta pergunta'} em condições; essas regras também serão removidas.`
 				: undefined,
 			confirmLabel: 'Excluir',
 			danger: true
@@ -943,7 +966,7 @@
 						<div class="space-y-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
 							<ConditionEditor
 								bind:condition={endings[idx].condition}
-								candidates={cleanFields.filter((f) => !isPage(f))}
+								candidates={cleanFields.filter(isQuestion)}
 								label="Mostrar esta tela quando…"
 							/>
 							<EndingFields
@@ -1004,49 +1027,59 @@
 						{/if}
 
 						<h3 class="px-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">
-							Perguntas desta etapa
+							Perguntas e conteúdos desta etapa
 						</h3>
 						{#if idxs.length === 0}
 							<p
 								class="rounded-xl border border-dashed border-gray-300 p-4 text-center text-sm text-gray-500"
 							>
-								Esta etapa ainda não tem perguntas. Escolha um tipo abaixo.
+								Esta etapa ainda não tem perguntas ou conteúdos. Escolha abaixo.
 							</p>
 						{/if}
 						{#each idxs as gi, k (fields[gi]._key)}
-							<FieldEditor
-								bind:field={fields[gi]}
-								index={k}
-								number={numbers[gi]}
-								total={idxs.length}
-								candidates={candidatesFor(gi)}
-								errors={problems.byField.get(gi)}
-								expanded={expandedKey === fields[gi]._key}
-								conditionText={conditionSummary(fields[gi].condition, cleanFields)}
-								ontoggle={() =>
-									(expandedKey = expandedKey === fields[gi]._key ? null : fields[gi]._key)}
-								onlabelinput={() => onLabelInput(fields[gi])}
-								onidchange={(id: string) => onIdChange(fields[gi], id)}
-								onmove={(d: -1 | 1) => moveInPage(gi, d, first, range.end)}
-								pathsDone={pathsDoneFor(fields[gi])}
-								oncreatepaths={(v: string[], e: boolean) => createPathsFor(fields[gi].id, v, e)}
-								onduplicate={() => duplicate(gi)}
-								onremove={() => void remove(gi)}
-							/>
+							{#if isBlock(fields[gi])}
+								<BlockCard
+									bind:field={fields[gi]}
+									index={k}
+									total={idxs.length}
+									candidates={candidatesFor(gi)}
+									errors={problems.byField.get(gi)}
+									expanded={expandedKey === fields[gi]._key}
+									conditionText={conditionSummary(fields[gi].condition, cleanFields)}
+									ontoggle={() =>
+										(expandedKey = expandedKey === fields[gi]._key ? null : fields[gi]._key)}
+									onmove={(d: -1 | 1) => moveInPage(gi, d, first, range.end)}
+									onduplicate={() => duplicate(gi)}
+									onremove={() => void remove(gi)}
+								/>
+							{:else}
+								<FieldEditor
+									bind:field={fields[gi]}
+									index={k}
+									number={numbers[gi]}
+									total={idxs.length}
+									candidates={candidatesFor(gi)}
+									errors={problems.byField.get(gi)}
+									expanded={expandedKey === fields[gi]._key}
+									conditionText={conditionSummary(fields[gi].condition, cleanFields)}
+									ontoggle={() =>
+										(expandedKey = expandedKey === fields[gi]._key ? null : fields[gi]._key)}
+									onlabelinput={() => onLabelInput(fields[gi])}
+									onidchange={(id: string) => onIdChange(fields[gi], id)}
+									onmove={(d: -1 | 1) => moveInPage(gi, d, first, range.end)}
+									pathsDone={pathsDoneFor(fields[gi])}
+									oncreatepaths={(v: string[], e: boolean) => createPathsFor(fields[gi].id, v, e)}
+									onduplicate={() => duplicate(gi)}
+									onremove={() => void remove(gi)}
+								/>
+							{/if}
 						{/each}
 						<div class="rounded-xl border border-dashed border-gray-300 bg-white p-3">
-							<p class="mb-2 text-sm font-medium text-gray-700">Adicionar pergunta nesta etapa</p>
-							<div class="flex flex-wrap gap-2">
-								{#each FIELD_TYPES as t (t.type)}
-									<button
-										type="button"
-										onclick={() => addField(t.type, range.end)}
-										class="rounded-lg border border-gray-300 px-2.5 py-1 text-sm hover:border-brand-400 hover:bg-brand-50"
-									>
-										{t.label}
-									</button>
-								{/each}
-							</div>
+							<p class="mb-2 text-sm font-medium text-gray-700">Adicionar nesta etapa</p>
+							<FieldPalette
+								onfield={(t: FieldType, preset?: FieldPreset) => addField(t, preset, range.end)}
+								onblock={(k: BlockKind) => addBlock(k, range.end)}
+							/>
 						</div>
 					{/if}
 				{/if}
@@ -1134,7 +1167,7 @@
 							<p
 								class="rounded-xl border border-dashed border-gray-300 p-6 text-center text-gray-500"
 							>
-								Comece escolhendo o tipo da primeira pergunta abaixo.
+								Comece escolhendo abaixo a primeira pergunta ou conteúdo.
 							</p>
 						{/if}
 
@@ -1158,6 +1191,20 @@
 									ontoggle={() => (expandedKey = expandedKey === field._key ? null : field._key)}
 									onlabelinput={() => onLabelInput(field)}
 									onmove={(d: -1 | 1) => move(i, d)}
+									onremove={() => void remove(i)}
+								/>
+							{:else if isBlock(field)}
+								<BlockCard
+									bind:field={fields[i]}
+									index={i}
+									total={fields.length}
+									candidates={candidatesFor(i)}
+									errors={problems.byField.get(i)}
+									expanded={expandedKey === field._key}
+									conditionText={conditionSummary(field.condition, cleanFields)}
+									ontoggle={() => (expandedKey = expandedKey === field._key ? null : field._key)}
+									onmove={(d: -1 | 1) => move(i, d)}
+									onduplicate={() => duplicate(i)}
 									onremove={() => void remove(i)}
 								/>
 							{:else}
@@ -1184,7 +1231,7 @@
 
 						<div class="rounded-xl border border-dashed border-gray-300 bg-white p-4">
 							<div class="mb-2 flex items-center justify-between gap-2">
-								<p class="text-sm font-medium text-gray-700">Adicionar pergunta</p>
+								<p class="text-sm font-medium text-gray-700">Adicionar</p>
 								<button
 									type="button"
 									onclick={addPage}
@@ -1194,17 +1241,10 @@
 									+ Nova etapa
 								</button>
 							</div>
-							<div class="flex flex-wrap gap-2">
-								{#each FIELD_TYPES as t (t.type)}
-									<button
-										type="button"
-										onclick={() => addField(t.type)}
-										class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:border-brand-400 hover:bg-brand-50"
-									>
-										{t.label}
-									</button>
-								{/each}
-							</div>
+							<FieldPalette
+								onfield={(t: FieldType, preset?: FieldPreset) => addField(t, preset)}
+								onblock={(k: BlockKind) => addBlock(k)}
+							/>
 						</div>
 
 						<EndingEditor

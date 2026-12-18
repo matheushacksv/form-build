@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { variantEndingErrors, type Ending, type EndingVariant } from '#lib/ending.ts';
-	import { conditionSummary, type Field } from '#lib/forms.ts';
+	import { conditionSummary, isQuestion, type Field } from '#lib/forms.ts';
 	import ConditionEditor from './ConditionEditor.svelte';
 	import EndingFields from './EndingFields.svelte';
 
@@ -21,7 +21,7 @@
 		variantProblems?: string[];
 		ontoggle: () => void;
 	} = $props();
-	let candidates = $derived(fields.filter((field) => field.type !== 'page'));
+	let candidates = $derived(fields.filter(isQuestion));
 	let openVariants = $state(new Set<number>());
 	const variantErrors = (index: number) => variantEndingErrors(variantProblems, index);
 	function move(index: number, delta: -1 | 1) {

@@ -5,6 +5,7 @@ import {
 	pickEnding,
 	splitEndingProblems,
 	videoEmbed,
+	whatsappUrl,
 	type EndingVariant
 } from './ending.ts';
 import type { Field } from './forms.ts';
@@ -139,4 +140,43 @@ it('splits ending problems', () => {
 	const r = splitEndingProblems(['ending.redirect_url: is required', 'title: is required']);
 	expect(r.other).toEqual(['title: is required']);
 	expect(r.ending[0]).toMatch(/redirecionamento/);
+});
+
+describe('whatsappUrl', () => {
+	it('builds a wa.me link with digits only and an encoded message', () =>
+		expect(
+			whatsappUrl({ whatsapp_number: '+5511999998888', whatsapp_message: 'Oi, João & cia' })
+		).toBe('https://wa.me/5511999998888?text=Oi%2C%20Jo%C3%A3o%20%26%20cia'));
+	it('omits the text without a message', () =>
+		expect(whatsappUrl({ whatsapp_number: '+5511999998888' })).toBe('https://wa.me/5511999998888'));
+	it('keeps braces already filled in', () =>
+		expect(whatsappUrl({ whatsapp_number: '+5511999998888', whatsapp_message: '{x}' })).toContain(
+			'%7Bx%7D'
+		));
+	it('is undefined without a valid number', () => {
+		expect(whatsappUrl({})).toBeUndefined();
+		expect(whatsappUrl({ whatsapp_number: '+55' })).toBeUndefined();
+		expect(whatsappUrl({ whatsapp_number: '1'.repeat(16) })).toBeUndefined();
+	});
+});
+
+describe('cleanEnding whatsapp', () => {
+	it('trims the WhatsApp texts and keeps confetti', () =>
+		expect(
+			cleanEnding({
+				whatsapp_number: ' +5511999998888 ',
+				whatsapp_message: ' Oi ',
+				whatsapp_label: '  ',
+				confetti: true
+			})
+		).toEqual({ whatsapp_number: '+5511999998888', whatsapp_message: 'Oi', confetti: true }));
+	it('drops WhatsApp and confetti on redirect', () =>
+		expect(
+			cleanEnding({ type: 'redirect', whatsapp_number: '+5511999998888', confetti: true })
+		).toEqual({ type: 'redirect' }));
+	it('translates the WhatsApp problems', () =>
+		expect(
+			splitEndingProblems(['ending.whatsapp_number: must be a phone number with country code'])
+				.ending[0]
+		).toMatch(/telefone/));
 });

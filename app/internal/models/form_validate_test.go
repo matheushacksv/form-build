@@ -101,3 +101,50 @@ func TestHiddenFieldValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestBlocksValidationAndPageWithOnlyBlocks(t *testing.T) {
+	blocks := []Block{
+		{Kind: BlockText, Title: "Hello"}, {Kind: BlockMedia, ImageURL: "https://example.com/a.png"},
+		{Kind: BlockTestimonial, Text: "Quote"}, {Kind: BlockStats, Items: []BlockItem{{Title: "500"}}},
+		{Kind: BlockBenefits, Items: []BlockItem{{Title: "Fast"}}}, {Kind: BlockFAQ, Items: []BlockItem{{Title: "Q", Text: "A"}}},
+		{Kind: BlockLoading, Items: []BlockItem{{Title: "Wait"}}}, {Kind: BlockResult, Text: "Result"},
+	}
+	fields := []Field{{ID: "page", Type: FieldPage, Label: "Page"}}
+	for i := range blocks {
+		fields = append(fields, Field{ID: string(rune('a' + i)), Type: FieldBlock, Block: &blocks[i]})
+	}
+	if errs := ValidateFields(fields); len(errs) != 0 {
+		t.Fatalf("valid blocks/page got %v", errs)
+	}
+	bad := ValidateFields([]Field{{ID: "a", Type: FieldBlock, Block: &Block{Kind: BlockText}}})
+	if !strings.Contains(strings.Join(bad, "\n"), "fields[0].block.text: is required") {
+		t.Fatalf("got %v", bad)
+	}
+	fields = []Field{{ID: "b", Type: FieldBlock, Block: &Block{Kind: BlockText, Text: "x"}}, {ID: "q", Type: FieldShortText, Label: "Q", Condition: &Condition{Logic: LogicAll, Rules: []Rule{{Field: "b", Operator: OpIsEmpty}}}}}
+	if errs := ValidateFields(fields); !strings.Contains(strings.Join(errs, "\n"), `"b" is a block, not a question`) {
+		t.Fatalf("got %v", errs)
+	}
+}
+
+func TestNumberDisplayValidation(t *testing.T) {
+	cases := []struct {
+		field Field
+		want  string
+	}{
+		{Field{ID: "n", Type: FieldShortText, Label: "N", Display: "stars"}, "only allowed for number"},
+		{Field{ID: "n", Type: FieldNumber, Label: "N", Display: "x"}, `unknown display "x"`},
+		{Field{ID: "n", Type: FieldNumber, Label: "N", Display: "stars"}, "needs min and max"},
+		{Field{ID: "n", Type: FieldNumber, Label: "N", Display: "nps", Min: floatPtr(0), Max: floatPtr(10)}, ""},
+	}
+	for _, tc := range cases {
+		errs := strings.Join(ValidateFields([]Field{tc.field}), "\n")
+		if tc.want != "" && !strings.Contains(errs, tc.want) {
+			t.Errorf("want %q, got %s", tc.want, errs)
+		}
+		if tc.want == "" && errs != "" {
+			t.Errorf("valid display: %s", errs)
+		}
+	}
+}
+
+func floatPtr(v float64) *float64 { return &v }

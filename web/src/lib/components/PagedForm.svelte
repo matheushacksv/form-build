@@ -2,14 +2,16 @@
 	import { tick, untrack, type Snippet } from 'svelte';
 	import type { ThemeTransition } from '#lib/design.ts';
 	import { prefersReducedMotion, stepIn } from '#lib/transitions.ts';
-	import { visibleFieldIds, visiblePages, type Answers } from '#lib/conditions.ts';
+	import { visibleFieldIds, type Answers } from '#lib/conditions.ts';
 	import { TRUST_TEXT, type Settings } from '#lib/design.ts';
-	import type { Field } from '#lib/forms.ts';
+	import { isQuestion, type Field } from '#lib/forms.ts';
+	import { isBlock } from '#lib/blocks.ts';
 	import { suggestEmail } from '#lib/email-typo.ts';
 	import { clientErrors } from '#lib/responses.ts';
-	import { buildSteps } from '#lib/steps.ts';
+	import { buildSteps, navigableSteps, visibleSteps } from '#lib/steps.ts';
 	import FbIcon from './FbIcon.svelte';
 	import FormFields from './FormFields.svelte';
+	import LoadingScreen from './LoadingScreen.svelte';
 
 	// Walks a (possibly multi-page) form one page at a time. Hidden pages are skipped
 	// as answers change. Without onsubmit it is a preview and has no submit button.
@@ -49,7 +51,7 @@
 
 	let visible = $derived(visibleFieldIds(fields, answers));
 	let pages = $derived(
-		visiblePages(buildSteps(fields, settings.layout === 'one_per_screen'), visible)
+		navigableSteps(visibleSteps(buildSteps(fields, settings.layout === 'one_per_screen'), visible))
 	);
 	let onePerScreen = $derived(settings.layout === 'one_per_screen');
 	let nextLabel = $derived(settings.next_label?.trim() || 'Próximo');
@@ -66,9 +68,13 @@
 	);
 	let current = $derived(pages[index]);
 	let isLast = $derived(index >= pages.length - 1);
+	// Loading screens are not steps: they are skipped going back and left out of the count.
+	let stepNumber = $derived(pages.slice(0, index + 1).filter((p) => !p.loading).length);
+	let stepTotal = $derived(pages.filter((p) => !p.loading).length);
+	let backIndex = $derived(pages.findLastIndex((p, i) => i < index && !p.loading));
 
 	$effect(() => {
-		const key = current?.key;
+		const key = current?.loading ? undefined : current?.key;
 		if (key !== undefined) untrack(() => onstep?.(key));
 	});
 
@@ -127,9 +133,14 @@
 	// the last step: sending stays a deliberate tap.
 	let autoAdvance: ReturnType<typeof setTimeout> | undefined;
 	function picked(id: string) {
-		const shown = current?.questions.filter((q) => q.type !== 'hidden' && visible.has(q.id));
+		const shown = current?.questions.filter(
+			(q) => visible.has(q.id) && !isBlock(q) && q.type !== 'hidden'
+		);
 		const only = shown?.length === 1 ? shown[0] : undefined;
 		if (isLast || only?.type !== 'single_choice' || only.id !== id) return;
+		// Something to read after the question: do not take it away.
+		const after = current?.questions.slice(current.questions.indexOf(only) + 1) ?? [];
+		if (after.some((q) => isBlock(q) && visible.has(q.id))) return;
 		clearTimeout(autoAdvance);
 		autoAdvance = setTimeout(next, 280);
 	}
@@ -138,7 +149,7 @@
 	const reduceMotion = prefersReducedMotion();
 	// 1 forward, -1 back: the 'side' transition enters from the matching side.
 	let direction = $state(1);
-	let progress = $derived(Math.round(((index + 1) / Math.max(pages.length, 1)) * 100));
+	let progress = $derived(Math.round((stepNumber / Math.max(stepTotal, 1)) * 100));
 
 	function next() {
 		clearTimeout(autoAdvance);
@@ -184,7 +195,7 @@
 		if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing) return;
 		const target = event.target;
 		if (!(target instanceof HTMLElement) || target instanceof HTMLTextAreaElement) return;
-		if (target instanceof HTMLButtonElement || target.closest('button')) return;
+		if (target instanceof HTMLButtonElement || target.closest('button, summary')) return;
 		event.preventDefault();
 		if (!submitting) handleSubmit(new SubmitEvent('submit', { cancelable: true }));
 	}
@@ -195,6 +206,12 @@
 {#if pages.length === 0}
 	{@render intro?.()}
 	<p class="text-(--fb-muted)">Adicione perguntas para ver o formulário.</p>
+{:else if current?.loading?.block}
+	{#key current.key}
+		<div in:stepIn={{ kind: transition, dir: direction, reduce: reduceMotion }}>
+			<LoadingScreen block={current.loading.block} ondone={() => goTo(index + 1)} />
+		</div>
+	{/key}
 {:else if current}
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<form
@@ -205,10 +222,10 @@
 		novalidate
 		class="flex flex-col gap-8"
 	>
-		{#if pages.length > 1 && !settings.hide_progress}
+		{#if stepTotal > 1 && !settings.hide_progress}
 			<div class="flex flex-col gap-2">
 				<div class="flex items-center justify-between text-xs text-(--fb-muted)">
-					<span>{onePerScreen ? 'Pergunta' : 'Etapa'} {index + 1} de {pages.length}</span>
+					<span>{onePerScreen ? 'Pergunta' : 'Etapa'} {stepNumber} de {stepTotal}</span>
 					<span>{progress}%</span>
 				</div>
 				<div
@@ -234,7 +251,7 @@
 				in:stepIn={{ kind: transition, dir: direction, reduce: reduceMotion }}
 				class="flex flex-col gap-6"
 			>
-				{#if index === 0}{@render intro?.()}{/if}
+				{#if stepNumber === 1}{@render intro?.()}{/if}
 
 				{#if current.marker && (current.marker.label || current.marker.description)}
 					<div>
@@ -257,7 +274,7 @@
 					bind:answers
 					errors={shownErrors}
 					{disabled}
-					large={onePerScreen && current.questions.length === 1}
+					large={onePerScreen && current.questions.filter(isQuestion).length === 1}
 					bind:emailTips
 					onpick={picked}
 				/>
@@ -290,10 +307,10 @@
 			{:else}
 				<p class="text-center text-sm text-(--fb-subtle)">Fim do formulário</p>
 			{/if}
-			{#if index > 0}
+			{#if backIndex >= 0}
 				<button
 					type="button"
-					onclick={() => goTo(index - 1)}
+					onclick={() => goTo(backIndex)}
 					disabled={submitting}
 					class="mx-auto inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-(--fb-subtle) transition-colors hover:text-(--fb-text) disabled:opacity-50"
 				>

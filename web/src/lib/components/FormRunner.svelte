@@ -1,11 +1,13 @@
 <script lang="ts">
-	import type { Answers } from '#lib/conditions.ts';
+	import { visibleFieldIds, type Answers } from '#lib/conditions.ts';
 	import { pickEnding } from '#lib/ending.ts';
 	import { pipeEnding, pipeFields } from '#lib/pipe.ts';
 	import type { RunnerForm, Stage } from '#lib/runner.ts';
+	import { buildSteps, trailingLoading, visibleSteps } from '#lib/steps.ts';
 	import { themeTransition } from '#lib/theme.ts';
 	import { prefersReducedMotion, stepIn } from '#lib/transitions.ts';
 	import EndingScreen from './EndingScreen.svelte';
+	import LoadingScreen from './LoadingScreen.svelte';
 	import PagedForm from './PagedForm.svelte';
 	import ThemeFrame from './ThemeFrame.svelte';
 	import WelcomeScreen from './WelcomeScreen.svelte';
@@ -54,6 +56,33 @@
 	let ending = $derived(
 		pipeEnding(pickEnding(form.ending, form.endings, form.fields, answers), form.fields, answers)
 	);
+
+	// A trailing loading screen plays between sending and the ending, only right after a
+	// submit (opening the ending tab in the builder shows the ending at once). The
+	// submission itself is never delayed.
+	let trailing = $derived(
+		trailingLoading(
+			visibleSteps(
+				buildSteps(fields, form.settings?.layout === 'one_per_screen'),
+				visibleFieldIds(fields, answers)
+			)
+		)
+	);
+	let submittedNow = $state(false);
+	let loadingDone = $state(false);
+	let showLoading = $derived(
+		stage === 'ending' && submittedNow && !loadingDone && trailing?.block !== undefined
+	);
+	$effect(() => {
+		if (stage !== 'ending' && !submitting) {
+			submittedNow = false;
+			loadingDone = false;
+		}
+	});
+	function send() {
+		submittedNow = true;
+		onsubmit?.();
+	}
 </script>
 
 {#snippet intro()}
@@ -86,12 +115,16 @@
 					}}
 				/>
 			{:else if stage === 'ending'}
-				<EndingScreen
-					{ending}
-					formTitle={form.title || 'Sem título'}
-					{preview}
-					onanother={onrestart}
-				/>
+				{#if showLoading && trailing?.block}
+					<LoadingScreen block={trailing.block} ondone={() => (loadingDone = true)} />
+				{:else}
+					<EndingScreen
+						{ending}
+						formTitle={form.title || 'Sem título'}
+						{preview}
+						onanother={onrestart}
+					/>
+				{/if}
 			{:else}
 				{#if generalError}
 					<p
@@ -112,7 +145,7 @@
 					{errors}
 					disabled={submitting}
 					{submitting}
-					{onsubmit}
+					onsubmit={onsubmit && send}
 					{onstep}
 					{oninteract}
 				/>

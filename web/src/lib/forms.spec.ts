@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { humanizeFieldError } from './forms.ts';
+
+describe('humanizeFieldError for blocks and display', () => {
+	const t = humanizeFieldError;
+	it('translates block messages', () => {
+		expect(t('block', 'is required')).toMatch(/incompleto/);
+		expect(t('block.title', 'is required')).toBe('Falta preencher: título.');
+		expect(t('block.items[1].text', 'is required')).toBe('Item 2: falta preencher o texto.');
+		expect(t('block.items[0].title', 'must be at most 200 characters')).toMatch(/Item 1.*200/);
+		expect(t('block.items', 'at most 12 items allowed')).toBe('Use no máximo 12 itens.');
+		expect(t('block.text', 'must be at most 5000 characters')).toBe(
+			'Em texto, use no máximo 5000 caracteres.'
+		);
+		expect(t('block.image_url', 'must be a full http(s) link')).toMatch(/https:\/\//);
+		expect(t('block.video_url', 'must be a YouTube link')).toMatch(/YouTube/);
+		expect(t('block.stars', 'must be between 1 and 5')).toBe('As estrelas vão de 1 a 5.');
+		expect(t('block.seconds', 'must be between 2 and 10')).toMatch(/2 a 10/);
+		expect(t('condition.rules[0].field', '"x" is a block, not a question')).toBe(
+			'Regra 1: escolha uma pergunta, não um conteúdo.'
+		);
+	});
+	it('translates display, slider and option messages', () => {
+		expect(t('display', 'needs min and max')).toMatch(/mínimo e o máximo/);
+		expect(t('display', 'must be one of stars')).toBe('Formato de resposta inválido.');
+		expect(t('step', 'must be > 0')).toMatch(/passo/);
+		expect(t('step', 'at most 1000 steps allowed')).toMatch(/posições demais/);
+		expect(t('block.image_url', 'is required')).toMatch(/Envie uma imagem/);
+		expect(t('prefix', 'must be at most 16 characters')).toMatch(/antes ou depois/);
+		expect(t('options[2].image_url', 'must be a full http(s) link')).toMatch(/Opção 3/);
+		expect(t('options[0].icon', 'must be at most 16 characters')).toMatch(/Opção 1.*16/);
+	});
+	it('keeps the empty page text', () => {
+		expect(t('', 'page has no questions')).toMatch(/perguntas nem conteúdos/);
+	});
+	it('keeps unknown messages', () => {
+		expect(t('foo', 'bar')).toBe('foo: bar');
+	});
+});

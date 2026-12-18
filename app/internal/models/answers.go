@@ -165,7 +165,7 @@ func ValidateAnswers(fields []Field, answers map[string]any) (map[string]any, []
 	var errs []string
 	known := make(map[string]bool, len(fields))
 	for _, f := range fields {
-		if f.Type != FieldPage {
+		if f.Type != FieldPage && f.Type != FieldBlock {
 			known[f.ID] = true
 		}
 	}
@@ -184,6 +184,9 @@ func ValidateAnswers(fields []Field, answers map[string]any) (map[string]any, []
 	for _, f := range fields {
 		if f.Type == FieldPage {
 			pageVisible = EvaluateCondition(f.Condition, cleaned)
+			continue
+		}
+		if f.Type == FieldBlock {
 			continue
 		}
 		if f.Type == FieldHidden {
@@ -230,6 +233,9 @@ func ValidateAnswers(fields []Field, answers map[string]any) (map[string]any, []
 		case FieldNumber:
 			var n float64
 			n, valid = value.(float64)
+			if valid && (f.Display == "stars" || f.Display == "nps" || f.Display == "faces") && n != float64(int64(n)) {
+				valid = false
+			}
 			if valid && f.Min != nil && n < *f.Min {
 				valid = false
 				validationMessage = fmt.Sprintf("must be >= %v", *f.Min)

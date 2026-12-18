@@ -5,7 +5,7 @@
 
 	import { confirmDialog, toast } from '#lib/feedback.svelte.ts';
 	import { api } from '#lib/api.ts';
-	import type { Form, FormVersion } from '#lib/forms.ts';
+	import { isQuestion, type Form, type FormVersion } from '#lib/forms.ts';
 	import {
 		formatAnswer,
 		INTEGRATION_LABELS,
@@ -38,7 +38,7 @@
 
 	// Columns come from the selected version, so answers always match the questions asked.
 	let version = $derived(versions?.find((v) => v.version === selected) ?? null);
-	let questions = $derived((version?.fields ?? []).filter((f) => f.type !== 'page'));
+	let questions = $derived((version?.fields ?? []).filter(isQuestion));
 
 	async function loadVersions() {
 		try {

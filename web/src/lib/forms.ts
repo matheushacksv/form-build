@@ -1,5 +1,6 @@
 // Types and helpers mirroring the Go API (app/internal/models/form.go).
 
+import { blockLabel, cleanBlock, isBlock, type Block } from './blocks.ts';
 import type { Theme, Welcome, Settings } from './design.ts';
 import type { Ending, EndingVariant } from './ending.ts';
 
@@ -17,7 +18,12 @@ export type FieldType =
 	/** Never shown: filled from the public page URL (?<id>=value). */
 	| 'hidden'
 	/** Not a question: starts a new page (step). See FieldPage in the Go models. */
-	| 'page';
+	| 'page'
+	/** Not a question: content shown between questions (Field.block). */
+	| 'block';
+
+/** How a number question is answered; missing means typing it. */
+export type NumberDisplay = 'stars' | 'nps' | 'faces' | 'slider';
 
 export type Operator =
 	| 'equals'
@@ -34,6 +40,10 @@ export type RuleValue = string | number | boolean;
 export interface Option {
 	value: string;
 	label: string;
+	/** Picture of the choice card: http(s) link or "/files/<id>". Wins over the icon. */
+	image_url?: string;
+	/** An emoji shown before the label. */
+	icon?: string;
 }
 
 export interface Rule {
@@ -59,9 +69,18 @@ export interface Field {
 	max_length?: number;
 	min?: number;
 	max?: number;
+	/** Number only; min and max are required with it. */
+	display?: NumberDisplay;
+	/** Slider only: distance between values (missing means 1). */
+	step?: number;
+	/** Slider only: text around the value, e.g. "R$ " and " mil". */
+	prefix?: string;
+	suffix?: string;
 	/** Phone only: ISO code preselected in the country picker (e.g. "BR"). */
 	default_country?: string;
 	condition?: Condition;
+	/** Type 'block' only. */
+	block?: Block;
 }
 
 export type FormStatus = 'draft' | 'published' | 'closed';
@@ -132,9 +151,23 @@ export const FIELD_TYPES: { type: FieldType; label: string }[] = [
 ];
 
 export const typeLabel = (t: FieldType) =>
-	t === 'page' ? 'Etapa' : (FIELD_TYPES.find((f) => f.type === t)?.label ?? t);
+	t === 'page'
+		? 'Etapa'
+		: t === 'block'
+			? 'Conteúdo'
+			: (FIELD_TYPES.find((f) => f.type === t)?.label ?? t);
 
 export const isPage = (f: Pick<Field, 'type'>) => f.type === 'page';
+
+/** Has an answer: everything but page markers and content blocks (hidden fields included). */
+export const isQuestion = (f: Pick<Field, 'type'>) => !isPage(f) && !isBlock(f);
+
+/** Text that names a field in the editor and the funnel; '' for an untitled question. */
+export function fieldTitle(f: Field): string {
+	if (!f.block) return f.label.trim();
+	const b = f.block;
+	return b.title?.trim() || b.author?.trim() || b.items?.[0]?.title.trim() || blockLabel(b.kind);
+}
 
 export const STATUS_LABEL: Record<FormStatus, string> = {
 	draft: 'Rascunho',
@@ -154,7 +187,8 @@ export const OPERATORS_BY_TYPE: Record<FieldType, Operator[]> = {
 	multiple_choice: ['contains', 'not_contains', 'is_empty', 'is_not_empty'],
 	checkbox: ['equals', 'not_equals'],
 	hidden: ['equals', 'not_equals', 'contains', 'not_contains', 'is_empty', 'is_not_empty'],
-	page: []
+	page: [],
+	block: []
 };
 
 export function operatorLabel(op: Operator, type: FieldType): string {
@@ -229,8 +263,31 @@ export function randomKey(prefix = ''): string {
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+function cleanCondition(c: Condition | undefined): { condition?: Condition } {
+	if (!c || c.rules.length === 0) return {};
+	return {
+		condition: {
+			logic: c.logic,
+			rules: c.rules.map((r) =>
+				needsValue(r.operator)
+					? { field: r.field, operator: r.operator, value: r.value }
+					: { field: r.field, operator: r.operator }
+			)
+		}
+	};
+}
+
 /** Builds the API payload: drops editor-only props, empty strings and settings that do not apply to the type. */
 export function cleanField(f: Field): Field {
+	if (f.type === 'block')
+		return {
+			id: f.id,
+			type: f.type,
+			label: '',
+			required: false,
+			...(f.block ? { block: cleanBlock(f.block) } : {}),
+			...cleanCondition(f.condition)
+		};
 	const out: Field = {
 		id: f.id,
 		type: f.type,
@@ -241,7 +298,12 @@ export function cleanField(f: Field): Field {
 	if (f.placeholder?.trim() && (isText(f.type) || f.type === 'number'))
 		out.placeholder = f.placeholder.trim();
 	if (isChoice(f.type))
-		out.options = (f.options ?? []).map((o) => ({ value: o.value, label: o.label.trim() }));
+		out.options = (f.options ?? []).map((o) => ({
+			value: o.value,
+			label: o.label.trim(),
+			...(o.image_url?.trim() ? { image_url: o.image_url.trim() } : {}),
+			...(o.icon?.trim() ? { icon: o.icon.trim() } : {})
+		}));
 	if (isText(f.type)) {
 		if (isNum(f.min_length)) out.min_length = f.min_length;
 		if (isNum(f.max_length)) out.max_length = f.max_length;
@@ -250,19 +312,27 @@ export function cleanField(f: Field): Field {
 	if (f.type === 'number') {
 		if (isNum(f.min)) out.min = f.min;
 		if (isNum(f.max)) out.max = f.max;
+		if (f.display) out.display = f.display;
+		if (f.display === 'slider') {
+			if (isNum(f.step)) out.step = f.step;
+			// Not trimmed: the space in "R$ " is part of the text.
+			if (f.prefix?.trim()) out.prefix = f.prefix;
+			if (f.suffix?.trim()) out.suffix = f.suffix;
+		}
 	}
-	if (f.type !== 'hidden' && f.condition && f.condition.rules.length > 0) {
-		out.condition = {
-			logic: f.condition.logic,
-			rules: f.condition.rules.map((r) =>
-				needsValue(r.operator)
-					? { field: r.field, operator: r.operator, value: r.value }
-					: { field: r.field, operator: r.operator }
-			)
-		};
-	}
+	if (f.type !== 'hidden') Object.assign(out, cleanCondition(f.condition));
 	return out;
 }
+
+const BLOCK_PROP_NAME: Record<string, string> = {
+	title: 'título',
+	text: 'texto',
+	author: 'nome de quem falou',
+	author_role: 'cargo ou cidade',
+	image_url: 'imagem',
+	video_url: 'link do vídeo',
+	items: 'itens'
+};
 
 // Messages produced by ValidateFields in app/internal/models/form_validate.go.
 const FIELD_ERROR_TEXT: [RegExp, RegExp, (m: RegExpExecArray, p: RegExpExecArray) => string][] = [
@@ -294,7 +364,7 @@ const FIELD_ERROR_TEXT: [RegExp, RegExp, (m: RegExpExecArray, p: RegExpExecArray
 	[
 		/^$/,
 		/page has no questions/,
-		() => 'Esta etapa não tem perguntas. Adicione perguntas depois dela ou remova a etapa.'
+		() => 'Esta etapa não tem perguntas nem conteúdos. Adicione algo depois dela ou remova a etapa.'
 	],
 	[/^$/, /a hidden field only accepts/, () => 'Campos ocultos aceitam só identificador e nome.'],
 	[/^$/, /a page only accepts/, () => 'Etapas aceitam só título, descrição e condição.'],
@@ -302,6 +372,66 @@ const FIELD_ERROR_TEXT: [RegExp, RegExp, (m: RegExpExecArray, p: RegExpExecArray
 		/^condition\.rules\[(\d+)\]\.field$/,
 		/is a page/,
 		(_, p) => `Regra ${Number(p[1]) + 1}: escolha uma pergunta, não uma etapa.`
+	],
+	[
+		/^condition\.rules\[(\d+)\]\.field$/,
+		/is a block/,
+		(_, p) => `Regra ${Number(p[1]) + 1}: escolha uma pergunta, não um conteúdo.`
+	],
+	[/^block$/, /./, () => 'Este conteúdo está incompleto: escolha o tipo e preencha.'],
+	[/^block\.items$/, /is required/, () => 'Adicione ao menos um item.'],
+	[/^block\.items$/, /at most (\d+)/, (m) => `Use no máximo ${m[1]} itens.`],
+	[
+		/^block\.items\[(\d+)\]\.(title|text)$/,
+		/is required/,
+		(_, p) =>
+			`Item ${Number(p[1]) + 1}: falta preencher o ${p[2] === 'title' ? 'título' : 'texto'}.`
+	],
+	[
+		/^block\.items\[(\d+)\]\.(title|text)$/,
+		/at most (\d+)/,
+		(m, p) =>
+			`Item ${Number(p[1]) + 1}: o ${p[2] === 'title' ? 'título' : 'texto'} aceita no máximo ${m[1]} caracteres.`
+	],
+	[/^block\.image_url$/, /is required/, () => 'Envie uma imagem ou cole o link de um vídeo.'],
+	[
+		/^block\.image_url$/,
+		/./,
+		() => 'A imagem precisa de um endereço completo, começando com https://.'
+	],
+	[
+		/^block\.video_url$/,
+		/is required/,
+		() => 'Cole o link do vídeo (YouTube, Vimeo ou arquivo .mp4/.webm).'
+	],
+	[
+		/^block\.video_url$/,
+		/./,
+		() => 'Use um link do YouTube, do Vimeo ou de um arquivo .mp4/.webm.'
+	],
+	[/^block\.(\w+)$/, /is required/, (_, p) => `Falta preencher: ${BLOCK_PROP_NAME[p[1]] ?? p[1]}.`],
+	[
+		/^block\.(\w+)$/,
+		/at most (\d+) characters/,
+		(m, p) => `Em ${BLOCK_PROP_NAME[p[1]] ?? p[1]}, use no máximo ${m[1]} caracteres.`
+	],
+	[/^block\.stars$/, /between/, () => 'As estrelas vão de 1 a 5.'],
+	[/^block\.seconds$/, /between/, () => 'A duração vai de 2 a 10 segundos.'],
+	[/^display$/, /needs min and max/, () => 'Defina o valor mínimo e o máximo para este formato.'],
+	[/^display$/, /./, () => 'Formato de resposta inválido.'],
+	[/^step$/, /at most/, () => 'A régua tem posições demais: aumente o "de quanto em quanto".'],
+	[/^step$/, /./, () => 'O passo da régua é inválido: use um número maior que zero.'],
+	[/^(prefix|suffix)$/, /./, () => 'O texto antes ou depois do valor é inválido ou longo demais.'],
+	[
+		/^options\[(\d+)\]\.image_url$/,
+		/./,
+		(_, p) =>
+			`Opção ${Number(p[1]) + 1}: a imagem precisa de um endereço completo, começando com https://.`
+	],
+	[
+		/^options\[(\d+)\]\.icon$/,
+		/./,
+		(_, p) => `Opção ${Number(p[1]) + 1}: o ícone aceita no máximo 16 caracteres.`
 	],
 	[/^$/, /min_length must be <= max_length/, () => 'O mínimo de caracteres é maior que o máximo.'],
 	[/^$/, /min must be <= max/, () => 'O valor mínimo é maior que o máximo.'],

@@ -14,7 +14,7 @@ import {
 	shownPages,
 	sameRule
 } from './flow.ts';
-import { slugify, uniqueId, type Condition, type Field, type Rule } from './forms.ts';
+import { isQuestion, slugify, uniqueId, type Condition, type Field, type Rule } from './forms.ts';
 
 /** A spot on the map: "before page N" (N = page count means the end of the flow). */
 export interface FlowPoint {
@@ -199,7 +199,7 @@ export function pathOptions(field: Field): { value: string; label: string }[] {
 
 /** The spot right after the page that holds the question, on that page's own path. */
 export function pointAfterQuestion(fields: Field[], questionId: string): FlowPoint | null {
-	const at = fields.findIndex((f) => f.id === questionId && f.type !== 'page');
+	const at = fields.findIndex((f) => f.id === questionId && isQuestion(f));
 	if (at < 0) return null;
 	const ranges = pageRanges(fields);
 	const i = ranges.findIndex((r) => at >= r.start && at < r.end);
@@ -328,7 +328,7 @@ const idsOf = (fields: Field[], range: PageRange) =>
 	new Set(
 		fields
 			.slice(range.start, range.end)
-			.filter((f) => f.type !== 'page')
+			.filter(isQuestion)
 			.map((f) => f.id)
 	);
 

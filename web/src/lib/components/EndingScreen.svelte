@@ -1,6 +1,7 @@
 <script lang="ts">
 	/* eslint-disable svelte/no-navigation-without-resolve -- every link here is an external http(s) URL set by the form author (checked by isHttpUrl) */
-	import { assetUrl, isHttpUrl, videoEmbed, type Ending } from '#lib/ending.ts';
+	import { assetUrl, isHttpUrl, videoEmbed, whatsappUrl, type Ending } from '#lib/ending.ts';
+	import Confetti from './Confetti.svelte';
 	import FbIcon from './FbIcon.svelte';
 
 	// Confirmation screen after submitting. In preview mode a redirect is described
@@ -23,6 +24,7 @@
 	let video = $derived(videoEmbed(ending.video_url));
 	let imageUrl = $derived(assetUrl(ending.image_url));
 	let buttonUrl = $derived(isHttpUrl(ending.button_url) ? ending.button_url : undefined);
+	let waUrl = $derived(whatsappUrl(ending));
 	let imageBroken = $state(false);
 
 	$effect(() => {
@@ -128,6 +130,25 @@
 				{ending.button_label}
 				<FbIcon name="arrow-right" />
 			</a>
+		{/if}
+
+		{#if waUrl}
+			<a
+				href={waUrl}
+				target="_blank"
+				rel="noopener noreferrer"
+				class="fb-cta flex min-h-13 w-full items-center justify-between gap-3 rounded-(--fb-radius) bg-(--fb-primary) px-5 text-base font-semibold text-(--fb-on-primary) transition hover:bg-(--fb-primary-hover)"
+			>
+				<span class="flex items-center gap-2">
+					<FbIcon name="whatsapp" />
+					{ending.whatsapp_label || 'Falar no WhatsApp'}
+				</span>
+				<FbIcon name="arrow-right" />
+			</a>
+		{/if}
+
+		{#if ending.confetti}
+			<Confetti />
 		{/if}
 
 		{#if onanother && !ending.hide_submit_another}

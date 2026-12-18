@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { isHttpUrl, videoEmbed, type Ending } from '#lib/ending.ts';
 	import type { Field } from '#lib/forms.ts';
+	import PhoneInput from '../PhoneInput.svelte';
 	import ImageInput from './ImageInput.svelte';
 	import VariablesHint from './VariablesHint.svelte';
 	let {
@@ -19,7 +20,7 @@
 	const inputClass =
 		'w-full rounded-lg border-gray-300 text-sm focus:border-brand-500 focus:ring-brand-500';
 	const hintClass = 'mt-1 block text-xs text-amber-700';
-	function insertText(key: 'title' | 'message', value: string) {
+	function insertText(key: 'title' | 'message' | 'whatsapp_message', value: string) {
 		ending[key] = `${ending[key] ?? ''}${value}`;
 	}
 </script>
@@ -133,6 +134,54 @@
 				Variáveis {'{id}'} só funcionam na query string do endereço.
 			</p>
 		</div>
+		<fieldset class="space-y-3 rounded-lg border border-gray-200 p-3">
+			<legend class="px-1 text-sm font-medium text-gray-700">Botão do WhatsApp</legend>
+			<div class="text-sm text-gray-700">
+				<label for="ending-wa-{radioId}">Telefone</label>
+				<!-- PhoneInput is themed with the public form's --fb-* variables; give it builder values. -->
+				<div
+					style="--fb-radius:0.5rem;--fb-field:#fff;--fb-field-line:#d1d5db;--fb-text:#111827;--fb-subtle:#6b7280;--fb-primary:#2563eb;--fb-primary-ring:#bfdbfe"
+				>
+					<PhoneInput
+						id="ending-wa-{radioId}"
+						value={ending.whatsapp_number}
+						inputClass="mt-1 {inputClass}"
+						onchange={(v: string) => (ending.whatsapp_number = v || undefined)}
+					/>
+				</div>
+				<span class="mt-1 block text-xs text-gray-500">
+					Deixe vazio para não mostrar o botão.
+				</span>
+			</div>
+			<label class="block text-sm text-gray-700">
+				Mensagem inicial
+				<textarea
+					bind:value={ending.whatsapp_message}
+					maxlength="1000"
+					rows="2"
+					placeholder="Olá! Acabei de responder o formulário."
+					class="mt-1 {inputClass}"></textarea>
+			</label>
+			<VariablesHint {fields} oninsert={(v: string) => insertText('whatsapp_message', v)} />
+			<label class="block text-sm text-gray-700">
+				Texto do botão
+				<input
+					type="text"
+					bind:value={ending.whatsapp_label}
+					maxlength="60"
+					placeholder="Falar no WhatsApp"
+					class="mt-1 {inputClass}"
+				/>
+			</label>
+		</fieldset>
+		<label class="flex items-center gap-2 text-sm text-gray-700">
+			<input
+				type="checkbox"
+				bind:checked={ending.confetti}
+				class="rounded border-gray-300 text-brand-800"
+			/>
+			Soltar confete quando a tela abrir
+		</label>
 		<label class="flex items-center gap-2 text-sm text-gray-700">
 			<input
 				type="checkbox"

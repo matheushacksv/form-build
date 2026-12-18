@@ -1,5 +1,5 @@
 import { buildSteps } from './steps.ts';
-import type { Field } from './forms.ts';
+import { fieldTitle, isQuestion, type Field } from './forms.ts';
 
 export type EventKind = 'view' | 'start' | 'step';
 
@@ -91,7 +91,8 @@ export function dropOff(prev: number, count: number): number {
 
 /** Label of a navigation step: page title (or first question) / the question. */
 export function stepLabel(step: { marker?: Field; questions: Field[] }, index: number): string {
-	const text = step.marker?.label?.trim() || step.questions[0]?.label?.trim();
+	const named = step.questions.find(isQuestion) ?? step.questions[0];
+	const text = step.marker?.label?.trim() || (named && fieldTitle(named));
 	return text || `Etapa ${index + 1}`;
 }
 
@@ -100,7 +101,10 @@ export function formSteps(
 	fields: Field[],
 	onePerScreen: boolean
 ): { key: string; label: string }[] {
-	return buildSteps(fields, onePerScreen).map((s, i) => ({ key: s.key, label: stepLabel(s, i) }));
+	// Loading screens pass by themselves: nobody decides to leave there.
+	return buildSteps(fields, onePerScreen)
+		.filter((s) => !s.loading)
+		.map((s, i) => ({ key: s.key, label: stepLabel(s, i) }));
 }
 
 /**

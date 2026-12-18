@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Field } from '#lib/forms.ts';
+	import { isQuestion, type Field } from '#lib/forms.ts';
 
 	// Hint under texts that support {id} piping, with the ids of earlier fields as chips.
 	let {
@@ -12,7 +12,7 @@
 		oninsert?: (placeholder: string) => void;
 	} = $props();
 
-	let usable = $derived(fields.filter((f) => f.type !== 'page'));
+	let usable = $derived(fields.filter(isQuestion));
 </script>
 
 <p class="mt-1 text-xs text-gray-500">
