@@ -10,7 +10,7 @@
 	import { playEffect } from '#lib/effects.ts';
 	import { suggestEmail } from '#lib/email-typo.ts';
 	import { clientErrors } from '#lib/responses.ts';
-	import { buildSteps, navigableSteps, visibleSteps } from '#lib/steps.ts';
+	import { buildSteps, navigableSteps, nextImages, visibleSteps } from '#lib/steps.ts';
 	import FbIcon from './FbIcon.svelte';
 	import FormFields from './FormFields.svelte';
 	import FormProgress from './FormProgress.svelte';
@@ -81,6 +81,17 @@
 	$effect(() => {
 		const key = current?.loading ? undefined : current?.key;
 		if (key !== undefined) untrack(() => onstep?.(key));
+	});
+
+	// Fetch the next step's pictures ahead, so they are ready when it opens. The browser
+	// keeps them; asking again for the same address costs nothing.
+	const fetched: Record<string, true> = {};
+	$effect(() => {
+		for (const url of nextImages(pages, index, visible)) {
+			if (fetched[url]) continue;
+			fetched[url] = true;
+			new Image().src = url;
+		}
 	});
 
 	// Errors raised by "Próximo" on the current page.

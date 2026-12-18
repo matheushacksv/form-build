@@ -93,7 +93,9 @@
 		</div>
 		{#if hint}<span class="mt-1 block text-xs text-amber-700">{hint}</span>{/if}
 	{/if}
-	<span class="mt-1 block text-xs text-gray-500">PNG, JPEG, GIF ou WebP, até 5 MB.</span>
+	<span class="mt-1 block text-xs text-gray-500">
+		PNG, JPEG, GIF ou WebP. Fotos grandes são reduzidas sozinhas.
+	</span>
 	{#if uploadError}<span class="mt-1 block text-xs text-red-600">{uploadError}</span>{/if}
 	<input
 		bind:this={fileInput}

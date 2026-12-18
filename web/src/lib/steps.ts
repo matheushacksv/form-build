@@ -1,5 +1,6 @@
 import { isBlock, isLoading } from './blocks.ts';
 import { buildPages, visiblePages, type FormPage } from './conditions.ts';
+import { assetUrl } from './ending.ts';
 import type { Field } from './forms.ts';
 
 export interface FormStep extends FormPage {
@@ -62,4 +63,17 @@ export function navigableSteps<T extends { loading?: Field }>(steps: T[]): T[] {
 /** The loading screen shown between sending and the ending: the last of the trailing ones. */
 export function trailingLoading(steps: { loading?: Field }[]): Field | undefined {
 	return steps.at(-1)?.loading;
+}
+
+/**
+ * Images of the step after `index`, to fetch while the person is still answering. A
+ * loading screen has none, so the step behind it counts.
+ */
+export function nextImages(steps: FormStep[], index: number, visible: Set<string>): string[] {
+	const next = steps.slice(index + 1).find((s) => !s.loading);
+	const urls = (next?.questions ?? [])
+		.filter((f) => visible.has(f.id))
+		.flatMap((f) => [f.block?.image_url, ...(f.options ?? []).map((o) => o.image_url)])
+		.map(assetUrl);
+	return [...new Set(urls.filter((u) => u !== undefined))];
 }

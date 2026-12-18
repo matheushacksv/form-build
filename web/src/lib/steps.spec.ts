@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSteps, navigableSteps, trailingLoading } from './steps.ts';
+import { buildSteps, navigableSteps, nextImages, trailingLoading } from './steps.ts';
 import type { Field } from './forms.ts';
 
 const fields: Field[] = [
@@ -75,5 +75,26 @@ describe('navigableSteps / trailingLoading', () => {
 	});
 	it('is empty when everything is loading', () => {
 		expect(navigableSteps(buildSteps([blk('l', 'loading')], false))).toEqual([]);
+	});
+});
+
+describe('nextImages', () => {
+	const pic = (id: string, image_url: string): Field => ({
+		...blk(id),
+		block: { kind: 'media', image_url }
+	});
+	const X = '/files/01a285e7-ea63-7c98-a556-2a765b205fdb';
+	const Y = 'https://example.com/y.jpg';
+	const page = (id: string): Field => ({ id, type: 'page', label: id, required: false });
+	const fields = [q('a'), page('p'), blk('l', 'loading'), pic('m', X), pic('n', Y)];
+	const steps = buildSteps(fields, false);
+	const all = new Set(fields.map((f) => f.id));
+
+	it('looks past a loading screen to the next pictures', () => {
+		expect(nextImages(steps, 0, all)).toEqual([`/api${X}`, Y]);
+	});
+	it('skips hidden ones and the end of the form', () => {
+		expect(nextImages(steps, 0, new Set(['a', 'm']))).toEqual([`/api${X}`]);
+		expect(nextImages(steps, steps.length - 1, all)).toEqual([]);
 	});
 });
