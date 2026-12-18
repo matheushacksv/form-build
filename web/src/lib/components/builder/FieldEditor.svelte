@@ -17,6 +17,7 @@
 	import PathsDialog from './PathsDialog.svelte';
 	import VariablesHint from './VariablesHint.svelte';
 	import { assetUrl } from '#lib/ending.ts';
+	import EffectPicker from './EffectPicker.svelte';
 	import ImageInput from './ImageInput.svelte';
 	import ScaleSettings from './ScaleSettings.svelte';
 
@@ -236,13 +237,14 @@
 							/>
 							<button
 								type="button"
-								class="{smallButton} grid size-8 shrink-0 place-items-center overflow-hidden {extrasOpen[
+								class="{smallButton} relative grid size-8 shrink-0 place-items-center overflow-hidden {extrasOpen[
 									option.value
 								]
 									? 'bg-gray-100'
 									: ''}"
 								aria-expanded={!!extrasOpen[option.value]}
-								aria-label="Imagem ou emoji da opção {oi + 1}"
+								aria-label="Imagem, emoji, efeito e mensagem da opção {oi + 1}"
+								title={option.effect || option.reaction ? 'Tem efeito ou mensagem' : undefined}
 								onclick={() => (extrasOpen[option.value] = !extrasOpen[option.value])}
 							>
 								{#if option.image_url && assetUrl(option.image_url)}<img
@@ -250,6 +252,10 @@
 										alt=""
 										class="size-full object-cover"
 									/>{:else if option.icon}{option.icon}{:else}🖼{/if}
+								{#if option.effect || option.reaction}<span
+										class="absolute top-0.5 right-0.5 size-2 rounded-full bg-brand-800"
+										aria-hidden="true"
+									></span>{/if}
 							</button>
 							<button
 								type="button"
@@ -262,17 +268,32 @@
 							</button>
 						</div>
 						{#if extrasOpen[option.value]}
-							<div class="ml-7 flex flex-wrap items-center gap-2">
-								<label class="flex items-center gap-2 text-sm text-gray-700">
-									Emoji
-									<input
-										maxlength="16"
-										value={option.icon ?? ''}
-										oninput={(e) => (option.icon = e.currentTarget.value || undefined)}
-										class="w-24 rounded border-gray-300 text-sm"
-									/>
-								</label>
-								<ImageInput bind:value={option.image_url} label="Imagem da opção" />
+							<div class="ml-7 space-y-3 rounded-lg border border-gray-200 bg-gray-50/60 p-3">
+								<div class="flex flex-wrap items-center gap-2">
+									<label class="flex items-center gap-2 text-sm text-gray-700">
+										Emoji
+										<input
+											maxlength="16"
+											value={option.icon ?? ''}
+											oninput={(e) => (option.icon = e.currentTarget.value || undefined)}
+											class="w-24 rounded border-gray-300 text-sm"
+										/>
+									</label>
+									<ImageInput bind:value={option.image_url} label="Imagem da opção" />
+								</div>
+								<EffectPicker bind:effect={option.effect} label="Efeito ao escolher" />
+								{#if field.type === 'single_choice'}
+									<label class="block text-sm font-medium text-gray-700">
+										Mensagem ao escolher
+										<input
+											maxlength="80"
+											value={option.reaction ?? ''}
+											oninput={(e) => (option.reaction = e.currentTarget.value || undefined)}
+											placeholder="Boa! Você está no caminho certo 🔥"
+											class="{inputClass} mt-1 font-normal"
+										/>
+									</label>
+								{/if}
 							</div>
 						{/if}
 					{/each}

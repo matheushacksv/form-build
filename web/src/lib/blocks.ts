@@ -2,10 +2,20 @@
 // A block is a field of type 'block': it has a place and a condition like a question,
 // but never an answer.
 
+import type { Calc } from './calc.ts';
 import type { Field } from './forms.ts';
 
 export type BlockKind =
-	'text' | 'media' | 'testimonial' | 'stats' | 'benefits' | 'faq' | 'loading' | 'result';
+	| 'text'
+	| 'media'
+	| 'testimonial'
+	| 'stats'
+	| 'benefits'
+	| 'faq'
+	| 'loading'
+	| 'result'
+	| 'calculator'
+	| 'gift';
 
 /**
  * Meaning per kind:
@@ -39,6 +49,13 @@ export interface Block {
 	items?: BlockItem[];
 	/** loading: how long the screen stays, 2 to 10 (missing means LOADING_SECONDS). */
 	seconds?: number;
+	/** calculator: how the number is worked out. */
+	calc?: Calc;
+	/** calculator: text around the number, e.g. "R$ " and " por ano". */
+	prefix?: string;
+	suffix?: string;
+	/** gift: how it is revealed (missing means 'scratch'). `text` is the gift, the same for everyone. */
+	play?: 'scratch' | 'wheel';
 }
 
 export const LOADING_SECONDS = 4;
@@ -52,6 +69,12 @@ export const BLOCK_KINDS: { kind: BlockKind; label: string; hint: string }[] = [
 	{ kind: 'benefits', label: 'Lista de benefícios', hint: 'Itens com ✓ que aparecem um a um.' },
 	{ kind: 'faq', label: 'Dúvidas frequentes', hint: 'Perguntas que abrem ao toque.' },
 	{ kind: 'loading', label: 'Tela de carregamento', hint: 'Uma espera curta antes de seguir.' },
+	{
+		kind: 'calculator',
+		label: 'Calculadora',
+		hint: 'Mostra na hora um valor calculado com as respostas.'
+	},
+	{ kind: 'gift', label: 'Brinde surpresa', hint: 'Raspadinha ou roleta que revela um brinde.' },
 	{ kind: 'result', label: 'Resultado personalizado', hint: 'Uma tela que usa as respostas.' }
 ];
 
@@ -63,7 +86,9 @@ export const BLOCK_PROPS: Record<BlockKind, (keyof Omit<Block, 'kind'>)[]> = {
 	benefits: ['title', 'items'],
 	faq: ['title', 'items'],
 	loading: ['title', 'items', 'seconds'],
-	result: ['title', 'text', 'image_url']
+	result: ['title', 'text', 'image_url'],
+	calculator: ['title', 'text', 'calc', 'prefix', 'suffix'],
+	gift: ['title', 'text', 'play']
 };
 
 export const blockLabel = (k: BlockKind) => BLOCK_KINDS.find((b) => b.kind === k)?.label ?? k;
@@ -98,9 +123,23 @@ export function newBlock(kind: BlockKind): Block {
 				],
 				seconds: LOADING_SECONDS
 			};
+		case 'calculator':
+			return { kind, title: 'Você pode economizar', prefix: 'R$ ', suffix: ' por ano' };
+		case 'gift':
+			return { kind, title: 'Você ganhou um brinde! Descubra qual é', play: 'scratch' };
 		case 'result':
 			return { kind, title: 'O seu resultado', text: 'Escreva aqui a mensagem do resultado.' };
 	}
+}
+
+function cleanCalc(c: Calc | undefined): Calc | undefined {
+	if (!c?.field) return undefined;
+	const steps = (c.steps ?? []).map((s) =>
+		s.field
+			? { op: s.op, field: s.field }
+			: { op: s.op, ...(Number.isFinite(s.value) ? { value: s.value } : {}) }
+	);
+	return { field: c.field, ...(steps.length ? { steps } : {}) };
 }
 
 /** API payload: keeps only what the kind uses, trimmed, without empty values and items. */
@@ -108,7 +147,13 @@ export function cleanBlock(b: Block): Block {
 	const out: Record<string, unknown> = { kind: b.kind };
 	for (const k of BLOCK_PROPS[b.kind] ?? []) {
 		const v = b[k];
-		if (typeof v === 'string') {
+		if (k === 'calc') {
+			const calc = cleanCalc(b.calc);
+			if (calc) out[k] = calc;
+		} else if (k === 'prefix' || k === 'suffix') {
+			// Not trimmed: the space in "R$ " is part of the text.
+			if (b[k]?.trim()) out[k] = b[k];
+		} else if (typeof v === 'string') {
 			if (v.trim()) out[k] = v.trim();
 		} else if (typeof v === 'number') {
 			if (Number.isFinite(v)) out[k] = v;

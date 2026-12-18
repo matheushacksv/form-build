@@ -4,6 +4,7 @@ import {
 	cleanEndingVariants,
 	pickEnding,
 	splitEndingProblems,
+	variantEndingErrors,
 	videoEmbed,
 	whatsappUrl,
 	type EndingVariant
@@ -179,4 +180,17 @@ describe('cleanEnding whatsapp', () => {
 			splitEndingProblems(['ending.whatsapp_number: must be a phone number with country code'])
 				.ending[0]
 		).toMatch(/telefone/));
+	it('translates effect problems, with the dot in the path', () => {
+		const r = splitEndingProblems([
+			'ending.effect.kind: unknown effect',
+			'ending.effect.emoji: is required'
+		]);
+		expect(r.other).toEqual([]);
+		expect(r.ending[0]).toMatch(/não existe/);
+		expect(r.ending[1]).toMatch(/emoji/);
+	});
+	it('translates effect problems of a variant ending', () =>
+		expect(variantEndingErrors(['endings[0].ending.effect.kind: unknown effect'], 0)[0]).toMatch(
+			/não existe/
+		));
 });

@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	/* eslint-disable svelte/no-navigation-without-resolve -- every link here is an external http(s) URL set by the form author (checked by isHttpUrl) */
+	import { playEffect, type Effect } from '#lib/effects.ts';
 	import { assetUrl, isHttpUrl, videoEmbed, whatsappUrl, type Ending } from '#lib/ending.ts';
-	import Confetti from './Confetti.svelte';
 	import FbIcon from './FbIcon.svelte';
 
 	// Confirmation screen after submitting. In preview mode a redirect is described
@@ -31,6 +32,17 @@
 		if (!preview && isRedirect && redirectUrl) window.location.assign(redirectUrl);
 	});
 
+	// Once, when the screen shows; a redirect leaves the page, so it plays nothing.
+	let rootEl: HTMLElement | undefined = $state();
+	$effect(() => {
+		if (!rootEl || isRedirect) return;
+		untrack(() => {
+			const effect: Effect | undefined =
+				ending.effect ?? (ending.confetti ? { kind: 'confetti' } : undefined);
+			playEffect(effect, rootEl);
+		});
+	});
+
 	// Reset the broken-image flag when the author edits the link.
 	$effect(() => {
 		void imageUrl;
@@ -46,7 +58,7 @@
 	</div>
 {/snippet}
 
-<div class="flex flex-col items-center gap-5 text-center">
+<div bind:this={rootEl} class="flex flex-col items-center gap-5 text-center">
 	{#if isRedirect}
 		{#if preview}
 			<p class="text-sm font-semibold text-(--fb-text)">Redirecionamento</p>
@@ -145,10 +157,6 @@
 				</span>
 				<FbIcon name="arrow-right" />
 			</a>
-		{/if}
-
-		{#if ending.confetti}
-			<Confetti />
 		{/if}
 
 		{#if onanother && !ending.hide_submit_another}

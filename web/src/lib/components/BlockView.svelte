@@ -2,15 +2,29 @@
 	import { onMount } from 'svelte';
 	import { fly } from 'svelte/transition';
 	import type { Block } from '#lib/blocks.ts';
+	import type { Answers } from '#lib/conditions.ts';
 	import { formatCount, parseCount } from '#lib/count-up.ts';
 	import { assetUrl } from '#lib/ending.ts';
 	import { prefersReducedMotion } from '#lib/transitions.ts';
+	import CalculatorBlock from './CalculatorBlock.svelte';
 	import FbIcon from './FbIcon.svelte';
+	import GiftBlock from './GiftBlock.svelte';
 	import VideoPlayer from './VideoPlayer.svelte';
 
 	// One content block on the public form (texts already have {id} replaced).
 	// Loading blocks are shown by LoadingScreen, not here.
-	let { block }: { block: Block } = $props();
+	let {
+		block,
+		answers = {},
+		revealed = false,
+		onreveal = () => {}
+	}: {
+		block: Block;
+		/** Answers of the visible questions (calculator). */
+		answers?: Answers;
+		revealed?: boolean;
+		onreveal?: () => void;
+	} = $props();
 
 	const reduceMotion = prefersReducedMotion();
 	let imageUrl = $derived(assetUrl(block.image_url));
@@ -238,6 +252,10 @@
 			{/each}
 		</div>
 	</div>
+{:else if block.kind === 'calculator'}
+	<CalculatorBlock {block} {answers} />
+{:else if block.kind === 'gift'}
+	<GiftBlock {block} {revealed} {onreveal} />
 {:else if block.kind === 'result'}
 	<div class="flex flex-col items-center gap-5 py-2 text-center">
 		{@render image(imageUrl)}

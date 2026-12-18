@@ -1,16 +1,19 @@
 <script lang="ts">
 	import { tick, untrack, type Snippet } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import type { ThemeTransition } from '#lib/design.ts';
 	import { prefersReducedMotion, stepIn } from '#lib/transitions.ts';
 	import { visibleFieldIds, type Answers } from '#lib/conditions.ts';
 	import { TRUST_TEXT, type Settings } from '#lib/design.ts';
-	import { isQuestion, type Field } from '#lib/forms.ts';
+	import { isQuestion, type Field, type Option } from '#lib/forms.ts';
 	import { isBlock } from '#lib/blocks.ts';
+	import { playEffect } from '#lib/effects.ts';
 	import { suggestEmail } from '#lib/email-typo.ts';
 	import { clientErrors } from '#lib/responses.ts';
 	import { buildSteps, navigableSteps, visibleSteps } from '#lib/steps.ts';
 	import FbIcon from './FbIcon.svelte';
 	import FormFields from './FormFields.svelte';
+	import FormProgress from './FormProgress.svelte';
 	import LoadingScreen from './LoadingScreen.svelte';
 
 	// Walks a (possibly multi-page) form one page at a time. Hidden pages are skipped
@@ -60,6 +63,8 @@
 	let trustText = $derived(settings.trust_text?.trim() || TRUST_TEXT);
 
 	let currentKey = $state<string | null>(null);
+	// Gift blocks already revealed, by id: kept when the person goes back and forth.
+	let revealed = $state<Record<string, boolean>>({});
 	let index = $derived(
 		Math.max(
 			0,
@@ -103,7 +108,16 @@
 		);
 	}
 
+	// Pages whose stage effect already played: once per page, even when it spans several steps.
+	const effectPlayed = new SvelteSet<string>();
+
 	function goTo(i: number) {
+		const forward = i > index;
+		const marker = pages[i]?.marker;
+		if (forward && marker?.effect && !effectPlayed.has(marker.id)) {
+			effectPlayed.add(marker.id);
+			playEffect(marker.effect, topEl);
+		}
 		direction = i < index ? -1 : 1;
 		currentKey = pages[i]?.key ?? null;
 		pageErrors = {};
@@ -132,7 +146,7 @@
 	// the pointer (one question per screen, or a page with just that question). Never on
 	// the last step: sending stays a deliberate tap.
 	let autoAdvance: ReturnType<typeof setTimeout> | undefined;
-	function picked(id: string) {
+	function picked(id: string, option: Option) {
 		const shown = current?.questions.filter(
 			(q) => visible.has(q.id) && !isBlock(q) && q.type !== 'hidden'
 		);
@@ -142,14 +156,14 @@
 		const after = current?.questions.slice(current.questions.indexOf(only) + 1) ?? [];
 		if (after.some((q) => isBlock(q) && visible.has(q.id))) return;
 		clearTimeout(autoAdvance);
-		autoAdvance = setTimeout(next, 280);
+		// A reaction needs time to be read.
+		autoAdvance = setTimeout(next, option.reaction ? 1300 : 280);
 	}
 	$effect(() => () => clearTimeout(autoAdvance));
 
 	const reduceMotion = prefersReducedMotion();
 	// 1 forward, -1 back: the 'side' transition enters from the matching side.
 	let direction = $state(1);
-	let progress = $derived(Math.round((stepNumber / Math.max(stepTotal, 1)) * 100));
 
 	function next() {
 		clearTimeout(autoAdvance);
@@ -223,25 +237,12 @@
 		class="flex flex-col gap-8"
 	>
 		{#if stepTotal > 1 && !settings.hide_progress}
-			<div class="flex flex-col gap-2">
-				<div class="flex items-center justify-between text-xs text-(--fb-muted)">
-					<span>{onePerScreen ? 'Pergunta' : 'Etapa'} {stepNumber} de {stepTotal}</span>
-					<span>{progress}%</span>
-				</div>
-				<div
-					class="h-1.5 overflow-hidden rounded-full bg-(--fb-track)"
-					role="progressbar"
-					aria-label="Progresso"
-					aria-valuemin={0}
-					aria-valuemax={100}
-					aria-valuenow={progress}
-				>
-					<div
-						class="h-full rounded-full bg-(--fb-primary) transition-[width] duration-500 ease-out"
-						style="width: {progress}%"
-					></div>
-				</div>
-			</div>
+			<FormProgress
+				step={stepNumber}
+				total={stepTotal}
+				{settings}
+				unit={onePerScreen ? 'Pergunta' : 'Etapa'}
+			/>
 		{/if}
 
 		<!-- The transition is part of the key so the builder preview replays it when changed. -->
@@ -276,6 +277,7 @@
 					{disabled}
 					large={onePerScreen && current.questions.filter(isQuestion).length === 1}
 					bind:emailTips
+					bind:revealed
 					onpick={picked}
 				/>
 			</div>

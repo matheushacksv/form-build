@@ -9,6 +9,10 @@ type Settings struct {
 	BackLabel    string `json:"back_label,omitempty"`
 	SubmitLabel  string `json:"submit_label,omitempty"`
 	HideProgress bool   `json:"hide_progress,omitempty"`
+	// ProgressStyle: "" (bar), "runner" (ProgressEmoji walks to the finish) or "piggy".
+	ProgressStyle   string `json:"progress_style,omitempty"`
+	ProgressEmoji   string `json:"progress_emoji,omitempty"`
+	ProgressPhrases bool   `json:"progress_phrases,omitempty"`
 	// Trust badge under the submit button ("Seus dados estão seguros…"): shown
 	// unless HideTrustBadge; TrustText replaces the default sentence.
 	HideTrustBadge bool   `json:"hide_trust_badge,omitempty"`
@@ -18,6 +22,12 @@ type Settings struct {
 // ValidateSettings returns problems as "settings.<field>: <message>".
 func ValidateSettings(s Settings) []string {
 	var problems []string
+	if s.ProgressStyle != "" && s.ProgressStyle != "runner" && s.ProgressStyle != "piggy" {
+		problems = append(problems, "settings.progress_style: must be empty, runner or piggy")
+	}
+	if len([]rune(s.ProgressEmoji)) > 16 {
+		problems = append(problems, "settings.progress_emoji: must be at most 16 characters")
+	}
 	if s.Layout != "" && s.Layout != "one_per_screen" {
 		problems = append(problems, "settings.layout: must be empty or one_per_screen")
 	}

@@ -8,6 +8,7 @@
 	import PhoneInput from './PhoneInput.svelte';
 	import NumberScale from './NumberScale.svelte';
 	import { assetUrl } from '#lib/ending.ts';
+	import { playEffect } from '#lib/effects.ts';
 
 	// Renders answerable inputs for the visible fields. Shared by the builder preview
 	// and the public form page.
@@ -19,6 +20,7 @@
 		disabled = false,
 		large = false,
 		emailTips = $bindable({}),
+		revealed = $bindable({}),
 		onpick
 	}: {
 		fields: Field[];
@@ -31,9 +33,16 @@
 		/** E-mail questions whose typo tip ("Você quis dizer …?") is shown: set once the
 		 * person leaves the field, or by the parent before moving on. */
 		emailTips?: Record<string, boolean>;
+		/** Gift blocks already revealed, by id. */
+		revealed?: Record<string, boolean>;
 		/** A choice option was clicked with the pointer (for auto-advance). */
-		onpick?: (fieldId: string) => void;
+		onpick?: (fieldId: string, option: Option) => void;
 	} = $props();
+
+	// Answers of hidden questions do not count in calculations.
+	let shownAnswers = $derived(
+		Object.fromEntries(Object.entries(answers).filter(([id]) => visible.has(id)))
+	);
 
 	const fieldBase =
 		'mt-3 block min-h-12 w-full rounded-(--fb-radius) border bg-(--fb-field) px-4 py-3 text-base text-(--fb-text) shadow-none transition placeholder:text-(--fb-subtle) hover:border-(--fb-field-hover) focus:border-(--fb-primary) focus:ring-2 focus:ring-(--fb-primary-ring) focus:outline-none disabled:opacity-60';
@@ -57,6 +66,20 @@
 		'group flex cursor-pointer flex-col overflow-hidden rounded-(--fb-radius) border border-(--fb-field-line) bg-(--fb-field) transition hover:border-(--fb-field-hover) hover:bg-(--fb-option-hover) has-checked:border-(--fb-primary) has-checked:bg-(--fb-primary-soft) has-checked:ring-1 has-checked:ring-(--fb-primary-ring) has-focus-visible:ring-2 has-focus-visible:ring-(--fb-primary-ring) has-disabled:cursor-not-allowed has-disabled:opacity-60';
 	// Pictures that failed to load, by "<field>:<option>".
 	let brokenPictures = $state<Record<string, boolean>>({});
+
+	// Option whose effect already played, by question: picking it again must not replay it.
+	const played: Record<string, string> = {};
+	let formEl: HTMLElement | undefined = $state();
+	function optionEffect(f: Field, o: Option, on: boolean) {
+		if (!on) {
+			// Unchecked (multiple choice): allow it to play again when re-checked.
+			if (played[f.id] === o.value) delete played[f.id];
+			return;
+		}
+		if (played[f.id] === o.value) return;
+		played[f.id] = o.value;
+		playEffect(o.effect, formEl);
+	}
 
 	// Arrow keys also change a radio group; only a pick with the pointer may auto-advance.
 	let lastKeyAt = 0;
@@ -90,7 +113,10 @@
 				type="checkbox"
 				{disabled}
 				checked={((answers[f.id] as string[] | undefined) ?? []).includes(o.value)}
-				onchange={(e) => toggleMulti(f.id, o.value, e.currentTarget.checked)}
+				onchange={(e) => {
+					toggleMulti(f.id, o.value, e.currentTarget.checked);
+					optionEffect(f, o, e.currentTarget.checked);
+				}}
 				class="sr-only"
 			/>
 		{:else}
@@ -102,7 +128,8 @@
 				onkeydown={() => (lastKeyAt = Date.now())}
 				onchange={() => {
 					answers[f.id] = o.value;
-					if (Date.now() - lastKeyAt > 150) onpick?.(f.id);
+					optionEffect(f, o, true);
+					if (Date.now() - lastKeyAt > 150) onpick?.(f.id, o);
 				}}
 				class="sr-only"
 			/>
@@ -148,10 +175,15 @@
 	{/if}
 {/snippet}
 
-<div class="flex flex-col gap-7">
+<div bind:this={formEl} class="flex flex-col gap-7">
 	{#each fields as f, fi (fi)}
 		{#if f.type === 'block' && f.block}
-			{#if visible.has(f.id) && f.block.kind !== 'loading'}<BlockView block={f.block} />{/if}
+			{#if visible.has(f.id) && f.block.kind !== 'loading'}<BlockView
+					block={f.block}
+					answers={shownAnswers}
+					revealed={!!revealed[f.id]}
+					onreveal={() => (revealed[f.id] = true)}
+				/>{/if}
 		{:else if visible.has(f.id)}
 			{@const err = errors[f.id]}
 			{@const inputId = `q-${f.id}`}
@@ -299,6 +331,20 @@
 							{@render choice(f, o, multi, pictures)}
 						{/each}
 					</div>
+					{#if !multi}
+						{@const reaction = f.options?.find((o) => o.value === answers[f.id])?.reaction}
+						<div aria-live="polite">
+							{#if reaction}
+								{#key answers[f.id]}
+									<p
+										class="fb-reaction mt-3 inline-block rounded-full bg-(--fb-primary-soft) px-3.5 py-1.5 text-sm font-medium text-(--fb-text)"
+									>
+										{reaction}
+									</p>
+								{/key}
+							{/if}
+						</div>
+					{/if}
 				{/if}
 
 				{#if err}
@@ -308,3 +354,24 @@
 		{/if}
 	{/each}
 </div>
+
+<style>
+	.fb-reaction {
+		animation: fb-reaction-pop 320ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
+	}
+	@keyframes fb-reaction-pop {
+		from {
+			opacity: 0;
+			transform: scale(0.8);
+		}
+		to {
+			opacity: 1;
+			transform: scale(1);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.fb-reaction {
+			animation: none;
+		}
+	}
+</style>

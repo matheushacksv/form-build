@@ -46,6 +46,10 @@
 	const card =
 		'group grid cursor-pointer place-items-center rounded-(--fb-radius) border border-(--fb-field-line) bg-(--fb-field) text-(--fb-text) transition hover:border-(--fb-field-hover) hover:bg-(--fb-option-hover) has-checked:border-(--fb-primary) has-checked:bg-(--fb-primary-soft) has-checked:ring-1 has-checked:ring-(--fb-primary-ring) has-focus-visible:ring-2 has-focus-visible:ring-(--fb-primary-ring) has-disabled:cursor-not-allowed has-disabled:opacity-60';
 
+	// Last tapped value: its star or face bounces once (the key replays it on a new tap).
+	let tapped = $state<{ n: number; id: number }>();
+	let taps = 0;
+
 	// A tap that keeps the middle value fires no input event: count it as the answer.
 	function commit(el: HTMLInputElement) {
 		if (value === undefined) onchange(el.valueAsNumber);
@@ -61,7 +65,10 @@
 		checked={value === n}
 		{disabled}
 		aria-label={label}
-		onchange={() => onchange(n)}
+		onchange={() => {
+			tapped = { n, id: ++taps };
+			onchange(n);
+		}}
 	/>
 {/snippet}
 
@@ -116,9 +123,15 @@
 							? 'text-(--fb-primary)'
 							: 'text-(--fb-field-hover)'}"
 					>
-						{@render radio(n, `${n} ${n === 1 ? 'estrela' : 'estrelas'}`)}<span aria-hidden="true">
-							★
-						</span>
+						{@render radio(
+							n,
+							`${n} ${n === 1 ? 'estrela' : 'estrelas'}`
+						)}{#key tapped?.n === n ? tapped.id : 0}<span
+								aria-hidden="true"
+								class="inline-block {tapped?.n === n ? 'fb-bounce' : ''}"
+							>
+								★
+							</span>{/key}
 					</label>
 				{/each}
 			</div>
@@ -127,7 +140,12 @@
 				{#each faces as [face, label], i (face)}
 					<label class="{card} gap-1 px-0.5 py-2.5 text-center">
 						{@render radio(i + 1, label)}
-						<span class="text-2xl leading-none" aria-hidden="true">{face}</span>
+						{#key tapped?.n === i + 1 ? tapped.id : 0}<span
+								class="text-2xl leading-none {tapped?.n === i + 1 ? 'fb-bounce' : ''}"
+								aria-hidden="true"
+							>
+								{face}
+							</span>{/key}
 						<span class="text-[11px] leading-tight text-(--fb-muted)" aria-hidden="true">
 							{label}
 						</span>
@@ -153,3 +171,25 @@
 		{/if}
 	</div>
 {/if}
+
+<style>
+	.fb-bounce {
+		animation: fb-bounce 380ms cubic-bezier(0.3, 1.6, 0.5, 1);
+	}
+	@keyframes fb-bounce {
+		0% {
+			transform: scale(1);
+		}
+		40% {
+			transform: scale(1.35) translateY(-4px);
+		}
+		100% {
+			transform: scale(1);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.fb-bounce {
+			animation: none;
+		}
+	}
+</style>

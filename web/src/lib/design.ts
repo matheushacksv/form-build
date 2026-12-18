@@ -38,6 +38,12 @@ export interface Settings {
 	back_label?: string;
 	submit_label?: string;
 	hide_progress?: boolean;
+	/** '' or missing: plain bar; 'runner': an emoji walks to the finish; 'piggy': a piggy bank fills up. */
+	progress_style?: '' | 'runner' | 'piggy';
+	/** 'runner' only; missing means 🚀. */
+	progress_emoji?: string;
+	/** Cheerful lines along the way ("Metade já foi!"). */
+	progress_phrases?: boolean;
 	/** Trust badge under the submit button; shown unless hidden. */
 	hide_trust_badge?: boolean;
 	/** Replaces the default trust sentence (max 160). */

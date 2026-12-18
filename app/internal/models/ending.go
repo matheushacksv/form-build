@@ -45,8 +45,9 @@ type Ending struct {
 	WhatsappNumber  string `json:"whatsapp_number,omitempty"`
 	WhatsappMessage string `json:"whatsapp_message,omitempty"`
 	WhatsappLabel   string `json:"whatsapp_label,omitempty"`
-	// Confetti plays when the screen opens.
-	Confetti bool `json:"confetti,omitempty"`
+	// Effect plays when the screen opens; Confetti is the older form of effect "confetti".
+	Effect   *Effect `json:"effect,omitempty"`
+	Confetti bool    `json:"confetti,omitempty"`
 	// HideSubmitAnother removes the "submit another response" link.
 	HideSubmitAnother bool `json:"hide_submit_another,omitempty"`
 
@@ -96,6 +97,7 @@ func ValidateEnding(e Ending) []string {
 
 	switch e.Type {
 	case "", EndingMessage:
+		validateEffect(e.Effect, "ending.effect", func(path, format string, args ...any) { add(strings.TrimPrefix(path, "ending."), format, args...) })
 		if len([]rune(e.Title)) > maxEndingTitle {
 			add("title", "must be at most %d characters", maxEndingTitle)
 		}

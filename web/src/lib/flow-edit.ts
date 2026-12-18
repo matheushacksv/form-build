@@ -3,6 +3,7 @@
 // Existing field objects are kept (spread copies keep editor-only props such as
 // `_key`), so the builder state can simply assign the result.
 
+import { calcFields, type Calc } from './calc.ts';
 import { buildPages } from './conditions.ts';
 import type { EndingVariant } from './ending.ts';
 import {
@@ -335,7 +336,17 @@ const idsOf = (fields: Field[], range: PageRange) =>
 const usesAny = (c: Condition | undefined, ids: Set<string>) =>
 	!!c && c.rules.some((r) => ids.has(r.field));
 
-/** How many other questions and conditional endings use this page's questions in conditions. */
+const calcUsesAny = (f: Field, ids: Set<string>) =>
+	calcFields(f.block?.calc).some((x) => ids.has(x));
+
+/** The calculation without the removed questions: steps using them are dropped; undefined when it starts from one. */
+export function stripCalc(c: Calc | undefined, ids: Set<string>): Calc | undefined {
+	if (!c || !calcFields(c).some((x) => ids.has(x))) return c;
+	if (ids.has(c.field)) return undefined;
+	return { ...c, steps: (c.steps ?? []).filter((s) => !s.field || !ids.has(s.field)) };
+}
+
+/** How many other questions, contents and conditional endings use this page's questions (in conditions or calculations). */
 export function pageUsage(
 	fields: Field[],
 	endings: EndingVariant[],
@@ -346,7 +357,8 @@ export function pageUsage(
 	const ids = idsOf(fields, range);
 	return {
 		fields: fields.filter(
-			(f, i) => (i < range.start || i >= range.end) && usesAny(f.condition, ids)
+			(f, i) =>
+				(i < range.start || i >= range.end) && (usesAny(f.condition, ids) || calcUsesAny(f, ids))
 		).length,
 		endings: endings.filter((v) => usesAny(v.condition, ids)).length
 	};
@@ -367,9 +379,13 @@ export function deletePage(
 	const range = pageRanges(fields).find((r) => r.key === key);
 	if (!range) return { fields, endings };
 	const ids = idsOf(fields, range);
-	const rest = [...fields.slice(0, range.start), ...fields.slice(range.end)].map((f) =>
-		usesAny(f.condition, ids) ? { ...f, condition: stripRules(f.condition, ids) } : f
-	);
+	const rest = [...fields.slice(0, range.start), ...fields.slice(range.end)].map((f) => {
+		let out = f;
+		if (usesAny(f.condition, ids)) out = { ...out, condition: stripRules(f.condition, ids) };
+		if (f.block && calcUsesAny(f, ids))
+			out = { ...out, block: { ...f.block, calc: stripCalc(f.block.calc, ids) } };
+		return out;
+	});
 	return {
 		fields: rest,
 		endings: endings.map((v) =>

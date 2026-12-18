@@ -164,6 +164,9 @@ type Field struct {
 	// Block is the content of a FieldBlock.
 	Block *Block `json:"block,omitempty"`
 
+	// Effect plays when a stage opens (FieldPage only).
+	Effect *Effect `json:"effect,omitempty"`
+
 	// Condition, when set, makes the field visible only if it evaluates true.
 	// A hidden field is never required.
 	Condition *Condition `json:"condition,omitempty"`
@@ -175,6 +178,10 @@ type Option struct {
 	// Shown on the choice card: a picture (http(s) link or "/files/<id>") or an emoji.
 	ImageURL string `json:"image_url,omitempty"`
 	Icon     string `json:"icon,omitempty"`
+	// Effect plays when the option is picked; Reaction (single_choice only) is a short
+	// message shown before moving on.
+	Effect   *Effect `json:"effect,omitempty"`
+	Reaction string  `json:"reaction,omitempty"`
 }
 
 type Logic string

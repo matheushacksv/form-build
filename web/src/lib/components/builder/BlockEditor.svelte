@@ -9,6 +9,7 @@
 	} from '#lib/blocks.ts';
 	import { videoEmbed } from '#lib/ending.ts';
 	import type { Field } from '#lib/forms.ts';
+	import CalcEditor from './CalcEditor.svelte';
 	import ImageInput from './ImageInput.svelte';
 	import VariablesHint from './VariablesHint.svelte';
 
@@ -33,7 +34,8 @@
 		loading:
 			'Fica sozinha na tela e segue sem toque. No fim do formulário, aparece depois do envio. Use frases verdadeiras.',
 		testimonial: 'Use depoimentos reais.',
-		stats: 'Use números reais.'
+		stats: 'Use números reais.',
+		gift: 'Todos ganham o mesmo brinde. Prometa só o que você vai entregar. Sorteio precisa de autorização.'
 	};
 
 	let labels = $derived(ITEM_LABELS[block.kind] ?? ['Item', null]);
@@ -79,12 +81,30 @@
 	{#if uses('text')}
 		<div>
 			<label class="block text-sm text-gray-700">
-				{block.kind === 'testimonial' ? 'O que a pessoa disse' : 'Texto'}
+				{block.kind === 'testimonial'
+					? 'O que a pessoa disse'
+					: block.kind === 'gift'
+						? 'Qual é o brinde?'
+						: 'Texto'}
 				<textarea bind:value={block.text} maxlength="5000" rows="3" class="mt-1 {inputClass}"
 				></textarea>
 			</label>
 			<VariablesHint fields={candidates} oninsert={(v: string) => insert('text', v)} />
 		</div>
+	{/if}
+
+	{#if block.kind === 'calculator'}
+		<CalcEditor bind:block {candidates} {inputClass} />
+	{/if}
+
+	{#if uses('play')}
+		<label class="block text-sm text-gray-700">
+			Como revelar
+			<select bind:value={block.play} class="mt-1 block w-full max-w-xs {inputClass}">
+				<option value="scratch">Raspadinha</option>
+				<option value="wheel">Roleta</option>
+			</select>
+		</label>
 	{/if}
 
 	{#if uses('highlight')}

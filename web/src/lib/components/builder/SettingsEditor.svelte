@@ -6,7 +6,10 @@
 		next_label: 'Use no máximo 40 caracteres.',
 		back_label: 'Use no máximo 40 caracteres.',
 		submit_label: 'Use no máximo 40 caracteres.',
-		trust_text: 'Use no máximo 160 caracteres.'
+		trust_text: 'Use no máximo 160 caracteres.',
+		progress_style: 'Estilo de progresso inválido.',
+		progress_emoji: 'O personagem aceita no máximo 16 caracteres.',
+		progress_phrases: 'Frases de incentivo inválidas.'
 	};
 	let {
 		settings = $bindable(),
@@ -73,6 +76,35 @@
 		/>
 		Mostrar barra de progresso
 	</label>
+	{#if !settings.hide_progress}
+		<label class="mt-3 block text-sm font-medium text-gray-700">
+			Estilo do progresso
+			<select bind:value={settings.progress_style} class="mt-1 w-full rounded-lg border-gray-300">
+				<option value="">Barra simples</option>
+				<option value="runner">Personagem até a chegada</option>
+				<option value="piggy">Cofrinho enchendo</option>
+			</select>
+		</label>
+		{#if settings.progress_style === 'runner'}
+			<label class="mt-2 block text-sm text-gray-700">
+				Personagem
+				<input
+					bind:value={settings.progress_emoji}
+					maxlength="16"
+					placeholder="🚀"
+					class="mt-1 w-24 rounded-lg border-gray-300"
+				/>
+			</label>
+		{/if}
+		<label class="mt-2 flex items-center gap-2 text-sm text-gray-700">
+			<input
+				type="checkbox"
+				bind:checked={settings.progress_phrases}
+				class="rounded border-gray-300"
+			/>
+			Mostrar frases de incentivo (Metade já foi!)
+		</label>
+	{/if}
 	<label class="mt-3 flex items-center gap-2 text-sm text-gray-700">
 		<input
 			type="checkbox"

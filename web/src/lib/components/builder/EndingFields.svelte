@@ -2,6 +2,7 @@
 	import { isHttpUrl, videoEmbed, type Ending } from '#lib/ending.ts';
 	import type { Field } from '#lib/forms.ts';
 	import PhoneInput from '../PhoneInput.svelte';
+	import EffectPicker from './EffectPicker.svelte';
 	import ImageInput from './ImageInput.svelte';
 	import VariablesHint from './VariablesHint.svelte';
 	let {
@@ -174,14 +175,16 @@
 				/>
 			</label>
 		</fieldset>
-		<label class="flex items-center gap-2 text-sm text-gray-700">
-			<input
-				type="checkbox"
-				bind:checked={ending.confetti}
-				class="rounded border-gray-300 text-brand-800"
-			/>
-			Soltar confete quando a tela abrir
-		</label>
+		<EffectPicker
+			label="Efeito quando a tela abrir"
+			bind:effect={
+				() => ending.effect ?? (ending.confetti ? { kind: 'confetti' } : undefined),
+				(e) => {
+					ending.effect = e;
+					ending.confetti = undefined;
+				}
+			}
+		/>
 		<label class="flex items-center gap-2 text-sm text-gray-700">
 			<input
 				type="checkbox"

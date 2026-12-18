@@ -82,16 +82,21 @@ func ValidateFields(fields []Field) []string {
 
 		if f.Type == FieldPage {
 			validatePage(fields, i, p, add)
+			validateEffect(f.Effect, p+".effect", add)
 		} else if f.Type == FieldBlock {
-			if f.Label != "" || f.Description != "" || f.Placeholder != "" || f.Required || len(f.Options) > 0 || f.MinLength != nil || f.MaxLength != nil || f.Min != nil || f.Max != nil || f.Display != "" || f.Step != nil || f.Prefix != "" || f.Suffix != "" || f.DefaultCountry != "" {
+			if f.Label != "" || f.Description != "" || f.Placeholder != "" || f.Required || len(f.Options) > 0 || f.MinLength != nil || f.MaxLength != nil || f.Min != nil || f.Max != nil || f.Display != "" || f.Step != nil || f.Prefix != "" || f.Suffix != "" || f.DefaultCountry != "" || f.Effect != nil {
 				add(p, "a block only accepts id, content and condition")
 			}
 			if f.Block == nil {
 				add(p+".block", "is required")
 			} else {
-				validateBlock(f.Block, p+".block", add)
+				validateBlock(f.Block, p+".block", earlier, add)
 			}
 		} else {
+			if f.Effect != nil {
+				add(p+".effect", "only allowed for page")
+				validateEffect(f.Effect, p+".effect", add)
+			}
 			if _, ok := operatorsByType[f.Type]; !ok {
 				add(p+".type", "unknown type %q", f.Type)
 			}
@@ -241,6 +246,15 @@ func validateOptions(f *Field, p string, add func(string, string, ...any)) {
 		}
 		if len([]rune(o.Icon)) > 16 {
 			add(op+".icon", "must be at most 16 characters")
+		}
+		validateEffect(o.Effect, op+".effect", add)
+		if o.Reaction != "" {
+			if f.Type != FieldSingleChoice {
+				add(op+".reaction", "only allowed for single_choice")
+			}
+			if len([]rune(o.Reaction)) > 80 {
+				add(op+".reaction", "must be at most 80 characters")
+			}
 		}
 		for _, problem := range validateImageURL(o.ImageURL) {
 			add(op+".image_url", "%s", problem)

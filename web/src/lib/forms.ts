@@ -1,6 +1,7 @@
 // Types and helpers mirroring the Go API (app/internal/models/form.go).
 
 import { blockLabel, cleanBlock, isBlock, type Block } from './blocks.ts';
+import { cleanEffect, type Effect } from './effects.ts';
 import type { Theme, Welcome, Settings } from './design.ts';
 import type { Ending, EndingVariant } from './ending.ts';
 
@@ -44,6 +45,10 @@ export interface Option {
 	image_url?: string;
 	/** An emoji shown before the label. */
 	icon?: string;
+	/** Plays when the option is picked. */
+	effect?: Effect;
+	/** single_choice only: short message shown after picking it, before moving on (max 80). */
+	reaction?: string;
 }
 
 export interface Rule {
@@ -81,6 +86,8 @@ export interface Field {
 	condition?: Condition;
 	/** Type 'block' only. */
 	block?: Block;
+	/** Type 'page' only: plays when the stage opens. */
+	effect?: Effect;
 }
 
 export type FormStatus = 'draft' | 'published' | 'closed';
@@ -302,12 +309,15 @@ export function cleanField(f: Field): Field {
 			value: o.value,
 			label: o.label.trim(),
 			...(o.image_url?.trim() ? { image_url: o.image_url.trim() } : {}),
-			...(o.icon?.trim() ? { icon: o.icon.trim() } : {})
+			...(o.icon?.trim() ? { icon: o.icon.trim() } : {}),
+			...(cleanEffect(o.effect) ? { effect: cleanEffect(o.effect) } : {}),
+			...(f.type === 'single_choice' && o.reaction?.trim() ? { reaction: o.reaction.trim() } : {})
 		}));
 	if (isText(f.type)) {
 		if (isNum(f.min_length)) out.min_length = f.min_length;
 		if (isNum(f.max_length)) out.max_length = f.max_length;
 	}
+	if (f.type === 'page' && cleanEffect(f.effect)) out.effect = cleanEffect(f.effect);
 	if (f.type === 'phone' && f.default_country) out.default_country = f.default_country;
 	if (f.type === 'number') {
 		if (isNum(f.min)) out.min = f.min;
@@ -331,8 +341,13 @@ const BLOCK_PROP_NAME: Record<string, string> = {
 	author_role: 'cargo ou cidade',
 	image_url: 'imagem',
 	video_url: 'link do vídeo',
-	items: 'itens'
+	items: 'itens',
+	prefix: 'texto antes do número',
+	suffix: 'texto depois do número'
 };
+
+const where = (i: string | undefined) =>
+	i === undefined ? 'Efeito: ' : `Opção ${Number(i) + 1}: `;
 
 // Messages produced by ValidateFields in app/internal/models/form_validate.go.
 const FIELD_ERROR_TEXT: [RegExp, RegExp, (m: RegExpExecArray, p: RegExpExecArray) => string][] = [
@@ -377,6 +392,65 @@ const FIELD_ERROR_TEXT: [RegExp, RegExp, (m: RegExpExecArray, p: RegExpExecArray
 		/^condition\.rules\[(\d+)\]\.field$/,
 		/is a block/,
 		(_, p) => `Regra ${Number(p[1]) + 1}: escolha uma pergunta, não um conteúdo.`
+	],
+	[
+		/^(?:options\[(\d+)\]\.)?effect\.emoji$/,
+		/is required/,
+		(_, p) => `${where(p[1])}escolha o emoji da chuva.`
+	],
+	[
+		/^(?:options\[(\d+)\]\.)?effect\.emoji$/,
+		/at most (\d+)/,
+		(m, p) => `${where(p[1])}o emoji aceita no máximo ${m[1]} caracteres.`
+	],
+	[
+		/^(?:options\[(\d+)\]\.)?effect(?:\.kind)?$/,
+		/./,
+		(_, p) => `${where(p[1])}esse efeito não existe.`
+	],
+	[
+		/^options\[(\d+)\]\.reaction$/,
+		/./,
+		(_, p) => `Opção ${Number(p[1]) + 1}: a mensagem ao escolher aceita no máximo 80 caracteres.`
+	],
+	[/^block\.calc$/, /is required/, () => 'Escolha a pergunta que começa a conta.'],
+	[
+		/^block\.calc\.field$/,
+		/./,
+		() => 'A conta precisa começar em uma pergunta de número que venha antes desta.'
+	],
+	[/^block\.calc\.steps$/, /at most (\d+)/, (m) => `Use no máximo ${m[1]} contas.`],
+	[
+		/^block\.calc\.steps\[(\d+)\]$/,
+		/needs a value or a question/,
+		(_, p) => `Conta ${Number(p[1]) + 1}: informe um número ou escolha uma pergunta.`
+	],
+	[
+		/^block\.calc\.steps\[(\d+)\]\.op$/,
+		/./,
+		(_, p) => `Conta ${Number(p[1]) + 1}: escolha o tipo de conta.`
+	],
+	[
+		/^block\.calc\.steps\[(\d+)\]\.field$/,
+		/./,
+		(_, p) => `Conta ${Number(p[1]) + 1}: a pergunta precisa ser de número e vir antes desta.`
+	],
+	[
+		/^block\.calc\.steps\[(\d+)\]\.value$/,
+		/must not be zero/,
+		(_, p) => `Conta ${Number(p[1]) + 1}: não dá para dividir por zero.`
+	],
+	[
+		/^block\.calc\.steps\[(\d+)\]\.value$/,
+		/./,
+		(_, p) => `Conta ${Number(p[1]) + 1}: o número é inválido.`
+	],
+	[/^block\.play$/, /./, () => 'Escolha como revelar o brinde: raspadinha ou roleta.'],
+	[
+		/^block\.(prefix|suffix)$/,
+		/at most (\d+)/,
+		(m, p) =>
+			`O texto ${p[1] === 'prefix' ? 'antes' : 'depois'} do número aceita no máximo ${m[1]} caracteres.`
 	],
 	[/^block$/, /./, () => 'Este conteúdo está incompleto: escolha o tipo e preencha.'],
 	[/^block\.items$/, /is required/, () => 'Adicione ao menos um item.'],

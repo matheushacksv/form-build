@@ -1,6 +1,7 @@
 // Confirmation screen shown after submitting (models.Ending in app/internal/models/ending.go).
 
 import type { Answers } from './conditions.ts';
+import { cleanEffect, type Effect } from './effects.ts';
 import { needsValue, type Condition, type Field } from './forms.ts';
 import { evaluateCondition, visibleFieldIds } from './conditions.ts';
 
@@ -22,8 +23,10 @@ export interface Ending {
 	/** Accepts {field_id}; filled before being URL-encoded. */
 	whatsapp_message?: string;
 	whatsapp_label?: string;
-	/** Confetti when the screen opens. */
+	/** Older way of saying effect = confetti; still read, no longer written by the editor. */
 	confetti?: boolean;
+	/** Plays when the screen opens. */
+	effect?: Effect;
 	hide_submit_another?: boolean;
 	redirect_url?: string;
 }
@@ -96,7 +99,9 @@ export function cleanEnding(e: Ending): Ending {
 		const v = e[key]?.trim();
 		if (v) out[key] = v;
 	}
-	if (e.confetti) out.confetti = true;
+	const effect = cleanEffect(e.effect);
+	if (effect) out.effect = effect;
+	else if (e.confetti) out.confetti = true;
 	if (e.hide_submit_another) out.hide_submit_another = true;
 	return out;
 }
@@ -168,7 +173,10 @@ const ENDING_ERROR_TEXT: Record<string, string> = {
 	whatsapp_message: 'A mensagem do WhatsApp é longa demais.',
 	whatsapp_label: 'O texto do botão do WhatsApp é longo demais.',
 	redirect_url: 'Informe um endereço completo para o redirecionamento, começando com https://.',
-	type: 'Tipo de tela final inválido.'
+	type: 'Tipo de tela final inválido.',
+	effect: 'Efeito da tela final inválido.',
+	'effect.kind': 'Esse efeito não existe.',
+	'effect.emoji': 'Escolha o emoji da chuva (no máximo 16 caracteres).'
 };
 
 /** Splits API problems into ending ones (translated) and the rest. */
@@ -176,7 +184,7 @@ export function splitEndingProblems(details: string[]): { ending: string[]; othe
 	const ending: string[] = [];
 	const other: string[] = [];
 	for (const d of details) {
-		const m = /^ending\.([a-z_]+): (.*)$/.exec(d);
+		const m = /^ending\.([a-z_.]+): (.*)$/.exec(d);
 		if (m) ending.push(ENDING_ERROR_TEXT[m[1]] ?? `${m[1]}: ${m[2]}`);
 		else other.push(d);
 	}
@@ -221,7 +229,10 @@ export function variantEndingErrors(problems: string[], index: number): string[]
 						image_url: 'Imagem inválida.',
 						video_url: 'Link do vídeo inválido.',
 						title: 'O título da tela final é longo demais.',
-						message: 'A mensagem da tela final é longa demais.'
+						message: 'A mensagem da tela final é longa demais.',
+						effect: 'Efeito da tela final inválido.',
+						'effect.kind': 'Esse efeito não existe.',
+						'effect.emoji': 'Escolha o emoji da chuva (no máximo 16 caracteres).'
 					} as Record<string, string>
 				)[path] ?? `${path}: ${message}`
 			);

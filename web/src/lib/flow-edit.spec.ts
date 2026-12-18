@@ -14,7 +14,8 @@ import {
 	pathOptions,
 	pointAfterQuestion,
 	splitCandidates,
-	splitPath
+	splitPath,
+	stripCalc
 } from './flow-edit.ts';
 import { buildFlow, pathsCoverAllCases } from './flow.ts';
 import type { Condition, Field } from './forms.ts';
@@ -365,6 +366,37 @@ describe('deletePage / pageUsage', () => {
 		expect(r.endings[0].condition).toBeUndefined();
 		// the input stays intact
 		expect(f[4].condition).toEqual(eq('b', 'y'));
+	});
+	it('drops calculator steps and the start of deleted questions', () => {
+		const calc = (field: string, steps: string[]): Field => ({
+			...q('calc'),
+			type: 'block',
+			block: {
+				kind: 'calculator',
+				calc: {
+					field,
+					steps: [
+						{ op: 'add', value: 2 },
+						...steps.map((s) => ({ op: 'multiply' as const, field: s }))
+					]
+				}
+			}
+		});
+		const g = [
+			pg('p1'),
+			q('a', { type: 'number' }),
+			pg('p2'),
+			q('b', { type: 'number' }),
+			calc('b', ['a'])
+		];
+		expect(pageUsage(g, [], 'p1')).toEqual({ fields: 1, endings: 0 });
+		const r = deletePage(g, [], 'p1');
+		expect(r.fields.at(-1)?.block?.calc).toEqual({ field: 'b', steps: [{ op: 'add', value: 2 }] });
+		const s = deletePage(g, [], 'p2');
+		expect(s.fields.at(-1)?.block?.calc).toBeUndefined();
+		// the input stays intact
+		expect(g[4].block?.calc?.steps).toHaveLength(2);
+		expect(stripCalc({ field: 'a' }, new Set(['z']))).toEqual({ field: 'a' });
 	});
 	it('ignores unknown keys', () => {
 		const r = deletePage(f, [], 'nope');

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { EditorField, Field } from '#lib/forms.ts';
 	import ConditionEditor from './ConditionEditor.svelte';
+	import EffectPicker from './EffectPicker.svelte';
 	import VariablesHint from './VariablesHint.svelte';
 
 	// Card for a page marker: starts a new step of the form.
@@ -132,6 +133,8 @@
 			<p class="text-xs text-gray-500">
 				As perguntas abaixo desta etapa, até a próxima etapa, aparecem juntas em uma página.
 			</p>
+
+			<EffectPicker bind:effect={field.effect} label="Efeito ao abrir a etapa" />
 
 			<div class="border-t border-brand-100 pt-3">
 				<ConditionEditor

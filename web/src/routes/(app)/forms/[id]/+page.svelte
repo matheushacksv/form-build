@@ -43,6 +43,7 @@
 		type Ending,
 		type EndingVariant
 	} from '#lib/ending.ts';
+	import { calcFields } from '#lib/calc.ts';
 	import {
 		canCreatePaths,
 		createPathsForQuestion,
@@ -54,6 +55,7 @@
 		pageRanges,
 		pageUsage,
 		splitPath,
+		stripCalc,
 		type FlowPoint
 	} from '#lib/flow-edit.ts';
 	import { WELCOME_NODE, endingNodeId, pageNodeId } from '#lib/flow.ts';
@@ -316,6 +318,12 @@
 		for (const v of endings) {
 			for (const r of v.condition?.rules ?? []) if (r.field === prev) r.field = nextId;
 		}
+		for (const f of fields) {
+			const calc = f.block?.calc;
+			if (!calc) continue;
+			if (calc.field === prev) calc.field = nextId;
+			for (const s of calc.steps ?? []) if (s.field === prev) s.field = nextId;
+		}
 	}
 
 	function onLabelInput(field: EditorField) {
@@ -399,6 +407,11 @@
 			required: false,
 			block: newBlock(kind)
 		});
+		if (kind === 'calculator' && field.block) {
+			// Preselect the closest earlier number question.
+			const near = fields.slice(0, at).findLast((f) => f.type === 'number');
+			if (near) field.block.calc = { field: near.id };
+		}
 		fields.splice(at, 0, field);
 		void expand(field._key);
 	}
@@ -436,12 +449,21 @@
 		}
 		const id = fields[i].id;
 		const dependents = fields.filter((f) => f.condition?.rules.some((r) => r.field === id));
+		const calcUsers = fields.filter((f) => f.block?.calc && calcFields(f.block.calc).includes(id));
 		const n = dependents.length;
 		const ok = await confirmDialog({
 			title: `Excluir "${fieldTitle(fields[i]) || (isBlock(fields[i]) ? 'conteúdo' : 'pergunta sem título')}"?`,
-			message: n
-				? `${n} ${n === 1 ? 'pergunta usa' : 'perguntas usam'} ${isBlock(fields[i]) ? 'este conteúdo' : 'esta pergunta'} em condições; essas regras também serão removidas.`
-				: undefined,
+			message:
+				[
+					n
+						? `${n} ${n === 1 ? 'pergunta usa' : 'perguntas usam'} ${isBlock(fields[i]) ? 'este conteúdo' : 'esta pergunta'} em condições; essas regras também serão removidas.`
+						: '',
+					calcUsers.length
+						? `${calcUsers.length === 1 ? 'Uma calculadora usa' : `${calcUsers.length} calculadoras usam`} esta pergunta; as contas que dependem dela serão removidas.`
+						: ''
+				]
+					.filter(Boolean)
+					.join(' ') || undefined,
 			confirmLabel: 'Excluir',
 			danger: true
 		});
@@ -451,6 +473,9 @@
 			if (!f.condition) continue;
 			f.condition.rules = f.condition.rules.filter((r) => r.field !== id);
 			if (f.condition.rules.length === 0) f.condition = undefined;
+		}
+		for (const f of calcUsers) {
+			if (f.block) f.block.calc = stripCalc(f.block.calc, new Set([id]));
 		}
 		fields.splice(i, 1);
 	}
