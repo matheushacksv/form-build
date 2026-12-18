@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -23,6 +24,12 @@ type Config struct {
 	MinioPassword string
 	MinioBucket   string
 	MinioUseSSL   bool
+
+	// GoogleServiceAccount is the service account key as JSON or base64 of that JSON;
+	// empty turns Google off. GoogleCompanies lists the company ids allowed to use it
+	// (it can impersonate anyone in the Workspace); empty means nobody.
+	GoogleServiceAccount string
+	GoogleCompanies      []string
 
 	// UploadOrphanTTL is how long an unused upload is kept before cleanup.
 	UploadOrphanTTL time.Duration
@@ -47,6 +54,13 @@ func Load() (*Config, error) {
 		MinioPassword: os.Getenv("MINIO_ROOT_PASSWORD"),
 		MinioBucket:   os.Getenv("MINIO_BUCKET"),
 		MinioUseSSL:   os.Getenv("MINIO_USE_SSL") == "true",
+
+		GoogleServiceAccount: strings.TrimSpace(os.Getenv("GOOGLE_SERVICE_ACCOUNT")),
+	}
+	for _, id := range strings.Split(os.Getenv("GOOGLE_SERVICE_ACCOUNT_COMPANIES"), ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			cfg.GoogleCompanies = append(cfg.GoogleCompanies, id)
+		}
 	}
 
 	if cfg.MinioEndpoint == "" || cfg.MinioUser == "" || cfg.MinioPassword == "" {

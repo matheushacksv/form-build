@@ -100,7 +100,9 @@ export const LEAD_SOURCES: { id: string; label: string }[] = [
 	{ id: 'meta.fbclid', label: 'fbclid' },
 	{ id: 'meta.gclid', label: 'gclid' },
 	{ id: 'meta.ttclid', label: 'ttclid' },
-	{ id: 'meta.referrer', label: 'Página de referência' }
+	{ id: 'meta.referrer', label: 'Página de referência' },
+	{ id: 'score.points', label: 'Pontuação do lead' },
+	{ id: 'score.level', label: 'Temperatura do lead (Quente, Morno, Frio)' }
 ];
 
 export const STANDARD_TARGETS: { group: TargetGroup; target: string; label: string }[] = [

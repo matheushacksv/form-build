@@ -19,6 +19,7 @@ func TestIntegrationFieldIDsValidation(t *testing.T) {
 		{"no name", `{"mappings":[{"field_id":"email","target":"person.email"}]}`, false},
 		{"two names", `{"mappings":[{"field_id":"nome","target":"person.name"},{"field_id":"email","target":"person.name"}]}`, false},
 		{"unknown field", `{"mappings":[{"field_id":"zzz","target":"person.name"}]}`, false},
+		{"lead score", `{"mappings":[{"field_id":"nome","target":"person.name"},{"field_id":"score.points","target":"deal.value"},{"field_id":"score.level","target":"deal.custom:a"}]}`, true},
 		{"unknown meta", `{"mappings":[{"field_id":"nome","target":"person.name"},{"field_id":"meta.foo","target":"deal.custom:a"}]}`, false},
 		{"dup target", `{"mappings":[{"field_id":"nome","target":"person.name"},{"field_id":"email","target":"person.email"},{"field_id":"nome","target":"person.email"}]}`, false},
 		{"bad target", `{"mappings":[{"field_id":"nome","target":"person.name"},{"field_id":"email","target":"person.age"}]}`, false},

@@ -270,7 +270,7 @@ func IntegrationFieldIDs(fields []models.Field, config map[string]any) error {
 			return errors.New("mappings must be an array")
 		}
 		seen, names := map[string]bool{}, 0
-		meta := map[string]bool{}
+		meta := map[string]bool{"score.points": true, "score.level": true}
 		for _, k := range models.MetaKeys {
 			meta["meta."+k] = true
 		}

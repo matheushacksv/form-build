@@ -4,19 +4,23 @@ import (
 	"context"
 	"form/internal/models"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // responseSelect joins the version so each response reports the version number it answered.
 // deliveries lists the response's integration deliveries (webhook, Pipedrive, Meta),
 // one per integration, in the order the integrations were created.
-const responseSelect = `SELECT r.id, r.form_id, r.version_id, v.version, r.answers, r.submitted_at, r.meta,
+const responseSelect = `SELECT r.id, r.form_id, r.version_id, v.version, r.answers, r.submitted_at, r.meta, r.score, r.score_level,
 	(SELECT coalesce(jsonb_agg(jsonb_build_object(
 		'id', d.id, 'integration_id', d.integration_id, 'kind', i.kind, 'status', d.status,
 		'attempts', d.attempts, 'last_error', d.last_error, 'next_attempt_at', d.next_attempt_at,
 		'updated_at', d.updated_at) ORDER BY i.created_at, d.created_at), '[]'::jsonb)
 	 FROM integration_deliveries d JOIN form_integrations i ON i.id = d.integration_id
-	 WHERE d.response_id = r.id)
+	 WHERE d.response_id = r.id),
+	(SELECT jsonb_build_object('start_at', b.start_at, 'end_at', b.end_at, 'seller', bs.name, 'meet_url', b.meet_url,
+		'status', b.status, 'last_error', b.last_error)
+	 FROM bookings b JOIN booking_sellers bs ON bs.id = b.seller_id WHERE b.response_id = r.id)
 	FROM responses r
 	JOIN form_versions v ON v.id = r.version_id`
 
@@ -29,7 +33,16 @@ func NewResponseRepository(pool *pgxpool.Pool) *ResponseRepository {
 }
 
 func scanResponse(scan func(...any) error, x *models.Response) error {
-	return scan(&x.ID, &x.FormID, &x.VersionID, &x.Version, &x.Answers, &x.SubmittedAt, &x.Meta, &x.Deliveries)
+	var points pgtype.Int4
+	var level pgtype.Text
+	err := scan(&x.ID, &x.FormID, &x.VersionID, &x.Version, &x.Answers, &x.SubmittedAt, &x.Meta, &points, &level, &x.Deliveries, &x.Booking)
+	if err != nil {
+		return err
+	}
+	if points.Valid && level.Valid {
+		x.Score = &models.Score{Points: int(points.Int32), Level: models.ScoreLevel(level.String)}
+	}
+	return nil
 }
 
 // Create stores a response; resp.FormID, VersionID and Answers must be set.
@@ -44,12 +57,26 @@ func (r *ResponseRepository) Create(ctx context.Context, resp *models.Response) 
 	}
 	err := r.pool.QueryRow(
 		ctx,
-		`INSERT INTO responses (form_id, version_id, answers, meta, tracking)
-		VALUES ($1, $2, $3, $4, $5)
+		`INSERT INTO responses (form_id, version_id, answers, meta, tracking, score, score_level)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING id, submitted_at`,
-		resp.FormID, resp.VersionID, resp.Answers, meta, tracking,
+		resp.FormID, resp.VersionID, resp.Answers, meta, tracking, scorePoints(resp.Score), scoreLevel(resp.Score),
 	).Scan(&resp.ID, &resp.SubmittedAt)
 	return mapError(err)
+}
+
+func scorePoints(score *models.Score) any {
+	if score == nil {
+		return nil
+	}
+	return score.Points
+}
+
+func scoreLevel(score *models.Score) any {
+	if score == nil {
+		return nil
+	}
+	return score.Level
 }
 
 // ListByForm returns responses newest first. version 0 means all versions.

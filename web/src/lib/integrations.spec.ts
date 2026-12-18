@@ -28,6 +28,8 @@ import {
 	insertPlaceholder,
 	mappableFields,
 	maskToken,
+	LEAD_SOURCES,
+	sourceLabel,
 	pipeTitle
 } from './integrations.ts';
 
@@ -259,4 +261,11 @@ describe('pipedrive account helpers', () => {
 		expect(isNotConnectedError(new ApiError(409, 'other'))).toBe(false);
 		expect(isNotConnectedError(new Error('x'))).toBe(false);
 	});
+});
+
+it('offers the lead score as a Pipedrive source', () => {
+	expect(LEAD_SOURCES.map((s) => s.id)).toEqual(
+		expect.arrayContaining(['score.points', 'score.level'])
+	);
+	expect(sourceLabel('score.points', [])).toBe('Pontuação do lead');
 });

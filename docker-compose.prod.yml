@@ -11,7 +11,7 @@
 # "minio" or "db" can resolve to other stacks. It reaches its own services
 # through the unique aliases form-builder-db and form-builder-minio.
 #
-# .env next to this file: see .env.prod.example.
+# .env and .env.api next to this file: see .env.prod.example and .env.api.example.
 
 services:
   db:
@@ -49,7 +49,8 @@ services:
 
   api:
     image: form-api:latest
-    env_file: ./.env
+    # .env.api: secrets only the API needs; editing it does not restart the database.
+    env_file: [./.env, ./.env.api]
     environment:
       PORT: "8080"
       GIN_MODE: release

@@ -223,7 +223,7 @@ func samplePayload(cfg map[string]any) json.RawMessage {
 	fields := []map[string]any{}
 	for _, m := range configMappings(cfg) {
 		sample, ok := samples[m.Target]
-		if !ok || strings.HasPrefix(m.FieldID, "meta.") {
+		if !ok || strings.HasPrefix(m.FieldID, "meta.") || strings.HasPrefix(m.FieldID, "score.") {
 			continue
 		}
 		if _, dup := answers[m.FieldID]; dup {

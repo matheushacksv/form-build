@@ -1,9 +1,11 @@
 // Confirmation screen shown after submitting (models.Ending in app/internal/models/ending.go).
 
+import type { EndingBooking } from './booking.ts';
 import type { Answers } from './conditions.ts';
 import { cleanEffect, type Effect } from './effects.ts';
-import { needsValue, type Condition, type Field } from './forms.ts';
+import { isQuestion, needsValue, type Condition, type Field } from './forms.ts';
 import { evaluateCondition, visibleFieldIds } from './conditions.ts';
+import { SCORE_FIELD, SCORE_QUESTION, type Score } from './score.ts';
 
 export type EndingType = 'message' | 'redirect';
 
@@ -27,6 +29,8 @@ export interface Ending {
 	confetti?: boolean;
 	/** Plays when the screen opens. */
 	effect?: Effect;
+	/** Calendar on this screen (message endings only). */
+	booking?: EndingBooking;
 	hide_submit_another?: boolean;
 	redirect_url?: string;
 }
@@ -39,23 +43,39 @@ export interface EndingVariant {
 
 /**
  * The ending to show for these answers: the first variant whose condition
- * matches, else the default ending.
+ * matches, else the default ending. The lead temperature counts as the answer of
+ * the pseudo question SCORE_FIELD.
  */
 export function pickEnding(
 	defaultEnding: Ending,
 	variants: EndingVariant[],
 	fields: Field[],
-	answers: Answers
+	answers: Answers,
+	score?: Score
 ): Ending {
 	const visible = visibleFieldIds(fields, answers);
 	const cleanAnswers: Answers = {};
 	for (const field of fields)
 		if (visible.has(field.id) && answers[field.id] !== undefined)
 			cleanAnswers[field.id] = answers[field.id];
+	if (score) cleanAnswers[SCORE_FIELD] = score.level;
 	for (const variant of variants)
 		if (variant.condition && evaluateCondition(variant.condition, cleanAnswers))
 			return variant.ending;
 	return defaultEnding;
+}
+
+/**
+ * Questions a condition of a conditional ending may use. The lead temperature comes first
+ * while scoring is on, and stays while a rule still uses it, so the rule keeps its name.
+ */
+export function endingCandidates(
+	fields: Field[],
+	scoring: boolean,
+	condition?: Condition
+): Field[] {
+	const usesScore = condition?.rules.some((r) => r.field === SCORE_FIELD);
+	return [...(scoring || usesScore ? [SCORE_QUESTION] : []), ...fields.filter(isQuestion)];
 }
 
 /** API payload for conditional endings. */
@@ -103,6 +123,13 @@ export function cleanEnding(e: Ending): Ending {
 	if (effect) out.effect = effect;
 	else if (e.confetti) out.confetti = true;
 	if (e.hide_submit_another) out.hide_submit_another = true;
+	if (e.booking) {
+		const title = e.booking.title?.trim();
+		out.booking = {
+			...(e.booking.show ? { show: e.booking.show } : {}),
+			...(title ? { title } : {})
+		};
+	}
 	return out;
 }
 
@@ -190,8 +217,18 @@ const ENDING_ERROR_TEXT: Record<string, string> = {
 	type: 'Tipo de tela final inválido.',
 	effect: 'Efeito da tela final inválido.',
 	'effect.kind': 'Esse efeito não existe.',
-	'effect.emoji': 'Escolha o emoji da chuva (no máximo 16 caracteres).'
+	'effect.emoji': 'Escolha o emoji da chuva (no máximo 16 caracteres).',
+	'booking.show': 'Escolha quem vê a agenda: todos, mornos e quentes ou só quentes.',
+	'booking.title': 'O título da agenda é longo demais (máximo 120 caracteres).',
+	booking: 'A agenda só funciona em tela final do tipo mensagem.'
 };
+
+const NEEDS_SCORING_TEXT =
+	'Esta agenda depende da pontuação do lead, que está desligada. Ligue em Aparência ou mostre a agenda para todos.';
+const bookingScoringText = (path: string, message: string) =>
+	path === 'booking.show' && message.includes('needs lead scoring')
+		? NEEDS_SCORING_TEXT
+		: undefined;
 
 /** Splits API problems into ending ones (translated) and the rest. */
 export function splitEndingProblems(details: string[]): { ending: string[]; other: string[] } {
@@ -199,7 +236,8 @@ export function splitEndingProblems(details: string[]): { ending: string[]; othe
 	const other: string[] = [];
 	for (const d of details) {
 		const m = /^ending\.([a-z_.]+): (.*)$/.exec(d);
-		if (m) ending.push(ENDING_ERROR_TEXT[m[1]] ?? `${m[1]}: ${m[2]}`);
+		if (m)
+			ending.push(bookingScoringText(m[1], m[2]) ?? ENDING_ERROR_TEXT[m[1]] ?? `${m[1]}: ${m[2]}`);
 		else other.push(d);
 	}
 	return { ending, other };
@@ -228,10 +266,13 @@ export function variantEndingErrors(problems: string[], index: number): string[]
 				if (message.includes('must be true or false')) return 'Escolha marcada ou desmarcada.';
 				if (message.includes('must be omitted')) return 'Remova o valor desta regra.';
 				if (message.includes('must be "all" or "any"')) return 'Escolha como combinar as regras.';
+				if (message.includes('lead scoring is off'))
+					return 'A pontuação do lead está desligada. Ligue em Aparência ou troque esta regra.';
 				if (message.includes('at most')) return 'A condição excede o limite de regras.';
 				return 'Revise a condição desta tela.';
 			}
 			return (
+				bookingScoringText(path, message) ??
 				(
 					{
 						redirect_url: 'Informe um endereço completo para o redirecionamento.',
@@ -246,9 +287,13 @@ export function variantEndingErrors(problems: string[], index: number): string[]
 						message: 'A mensagem da tela final é longa demais.',
 						effect: 'Efeito da tela final inválido.',
 						'effect.kind': 'Esse efeito não existe.',
-						'effect.emoji': 'Escolha o emoji da chuva (no máximo 16 caracteres).'
+						'effect.emoji': 'Escolha o emoji da chuva (no máximo 16 caracteres).',
+						'booking.show': 'Escolha quem vê a agenda: todos, mornos e quentes ou só quentes.',
+						'booking.title': 'O título da agenda é longo demais (máximo 120 caracteres).',
+						booking: 'A agenda só funciona em tela final do tipo mensagem.'
 					} as Record<string, string>
-				)[path] ?? `${path}: ${message}`
+				)[path] ??
+				`${path}: ${message}`
 			);
 		});
 }

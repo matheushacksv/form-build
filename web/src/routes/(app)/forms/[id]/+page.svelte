@@ -38,6 +38,7 @@
 	import {
 		cleanEnding,
 		cleanEndingVariants,
+		endingCandidates,
 		splitEndingProblems,
 		variantEndingErrors,
 		type Ending,
@@ -985,18 +986,30 @@
 					{@const idx = panel.index}
 					{#if idx < 0}
 						<div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-							<EndingFields bind:ending fields={cleanFields} errors={endingSplit.ending} />
+							<EndingFields
+								bind:ending
+								fields={cleanFields}
+								formId={form?.id ?? ''}
+								scoring={settings.scoring}
+								errors={endingSplit.ending}
+							/>
 						</div>
 					{:else if endings[idx]}
 						<div class="space-y-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
 							<ConditionEditor
 								bind:condition={endings[idx].condition}
-								candidates={cleanFields.filter(isQuestion)}
+								candidates={endingCandidates(
+									cleanFields,
+									!!settings.scoring,
+									endings[idx].condition
+								)}
 								label="Mostrar esta tela quando…"
 							/>
 							<EndingFields
 								bind:ending={endings[idx].ending}
 								fields={cleanFields}
+								formId={form?.id ?? ''}
+								scoring={settings.scoring}
 								errors={variantEndingErrors(variantProblems, idx)}
 							/>
 							<div class="flex justify-end border-t border-gray-100 pt-3">
@@ -1087,6 +1100,7 @@
 									errors={problems.byField.get(gi)}
 									expanded={expandedKey === fields[gi]._key}
 									conditionText={conditionSummary(fields[gi].condition, cleanFields)}
+									scoring={!!settings.scoring}
 									ontoggle={() =>
 										(expandedKey = expandedKey === fields[gi]._key ? null : fields[gi]._key)}
 									onlabelinput={() => onLabelInput(fields[gi])}
@@ -1184,7 +1198,7 @@
 							problems={welcomeProblems}
 							onpreview={() => (previewScreen = 'welcome')}
 						/>
-						<SettingsEditor bind:settings problems={settingsProblems} />
+						<SettingsEditor bind:settings fields={cleanFields} problems={settingsProblems} />
 					{:else}
 						{@render titleCard()}
 
@@ -1242,6 +1256,7 @@
 									errors={problems.byField.get(i)}
 									expanded={expandedKey === field._key}
 									conditionText={conditionSummary(field.condition, cleanFields)}
+									scoring={!!settings.scoring}
 									ontoggle={() => (expandedKey = expandedKey === field._key ? null : field._key)}
 									onlabelinput={() => onLabelInput(field)}
 									onidchange={(id: string) => onIdChange(field, id)}
@@ -1276,6 +1291,8 @@
 							bind:ending
 							bind:endings
 							fields={cleanFields}
+							formId={form.id}
+							scoring={settings.scoring}
 							expanded={expandedKey === ENDING_KEY}
 							errors={endingSplit.ending}
 							{variantProblems}

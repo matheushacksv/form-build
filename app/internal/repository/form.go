@@ -249,7 +249,7 @@ func (r *FormRepository) Delete(ctx context.Context, id, companyID string) error
 
 // Duplicate copies the working copy of a company form into a new draft of the same
 // company created by userID, in one transaction. Responses, versions, events and
-// integrations are not copied.
+// integrations are not copied; the meeting booking setup is.
 func (r *FormRepository) Duplicate(ctx context.Context, id, companyID, userID string) (*models.Form, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -273,6 +273,9 @@ func (r *FormRepository) Duplicate(ctx context.Context, id, companyID, userID st
 		cp.OwnerID, cp.Title, cp.Description, cp.Fields, cp.Ending, cp.Theme, cp.Welcome, cp.Settings, cp.Endings, cp.CompanyID,
 	).Scan(&cp.ID)
 	if err != nil {
+		return nil, mapError(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO form_booking (form_id, config) SELECT $1, config FROM form_booking WHERE form_id = $2`, cp.ID, id); err != nil {
 		return nil, mapError(err)
 	}
 	out, err := scanForm(tx.QueryRow(ctx, formSelect+` WHERE f.id = $1`, cp.ID))

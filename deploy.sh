@@ -20,6 +20,9 @@ main() {
 	docker build -t form-api:latest ./app
 	docker build -t form-web:latest ./web
 
+	# optional settings, but the stack needs the file to exist
+	[ -f .env.api ] || (umask 077 && touch .env.api)
+
 	echo "==> deploy"
 	docker stack deploy -c docker-compose.prod.yml form-builder
 

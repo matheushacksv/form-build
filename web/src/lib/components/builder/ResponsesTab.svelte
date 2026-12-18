@@ -5,6 +5,7 @@
 
 	import { confirmDialog, toast } from '#lib/feedback.svelte.ts';
 	import { api } from '#lib/api.ts';
+	import { formatMeeting } from '#lib/booking.ts';
 	import { isQuestion, type Form, type FormVersion } from '#lib/forms.ts';
 	import {
 		formatAnswer,
@@ -15,7 +16,9 @@
 		type FormResponse,
 		type ResponseDelivery
 	} from '#lib/responses.ts';
+	import type { ResponseBooking } from '#lib/booking.ts';
 	import { csvFileName, deliveryText, responsesCsv } from '#lib/csv.ts';
+	import { levelInfo, type ScoreLevel } from '#lib/score.ts';
 	import { attemptsLabel, deliveryStatusLabel, friendlyError } from '#lib/integrations.ts';
 
 	let { form }: { form: Form } = $props();
@@ -33,6 +36,24 @@
 	let metaCols = $derived(metaColumns(responses));
 	// The integrations column shows only when some response went to an integration.
 	let showDeliveries = $derived(responses.some((r) => r.deliveries?.length));
+	let showBooking = $derived(responses.some((r) => r.booking));
+	// The score column and filter show only when some response has a score.
+	let showScore = $derived(responses.some((r) => r.score));
+	let levelFilter = $state<'all' | ScoreLevel>('all');
+	let shown = $derived(
+		levelFilter === 'all' ? responses : responses.filter((r) => r.score?.level === levelFilter)
+	);
+	const FILTERS: { value: 'all' | ScoreLevel; label: string }[] = [
+		{ value: 'all', label: 'Todos' },
+		{ value: 'hot', label: 'Quentes' },
+		{ value: 'warm', label: 'Mornos' },
+		{ value: 'cold', label: 'Frios' }
+	];
+	const levelBadge: Record<ScoreLevel, string> = {
+		hot: 'bg-red-100 text-red-800',
+		warm: 'bg-amber-100 text-amber-800',
+		cold: 'bg-sky-100 text-sky-800'
+	};
 	let exporting = $state(false);
 	let retrying = $state<Record<string, boolean>>({});
 
@@ -71,6 +92,7 @@
 
 	function selectVersion(v: number) {
 		selected = v;
+		levelFilter = 'all';
 		responses = [];
 		hasMore = false;
 		void loadMore();
@@ -162,6 +184,19 @@
 	void loadVersions();
 </script>
 
+{#snippet meeting(b: ResponseBooking)}
+	<span class="text-gray-800">
+		{formatMeeting(b.start_at)} · {b.seller}
+	</span>
+	{#if b.status === 'failed'}
+		<span class="block text-xs font-medium text-red-700" title={friendlyError(b.last_error)}>
+			Falhou no Pipedrive
+		</span>
+	{:else if b.status === 'pending'}
+		<span class="block text-xs text-gray-500">Enviando…</span>
+	{/if}
+{/snippet}
+
 {#if error}
 	<p role="alert" class="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
 {/if}
@@ -203,6 +238,22 @@
 				{exporting ? 'Exportando…' : 'Exportar CSV'}
 			</button>
 		{/if}
+		{#if showScore}
+			<div class="flex flex-wrap gap-1" role="group" aria-label="Filtrar por temperatura">
+				{#each FILTERS as f (f.value)}
+					<button
+						type="button"
+						aria-pressed={levelFilter === f.value}
+						onclick={() => (levelFilter = f.value)}
+						class="rounded-full border px-3 py-1 {levelFilter === f.value
+							? 'border-brand-600 bg-brand-50 font-medium text-brand-800'
+							: 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}"
+					>
+						{f.label}
+					</button>
+				{/each}
+			</div>
+		{/if}
 	</div>
 
 	{#if responses.length === 0 && loading}
@@ -219,6 +270,7 @@
 				<thead class="bg-gray-50 text-left text-gray-600">
 					<tr>
 						<th class="px-3 py-2 font-medium whitespace-nowrap">Enviada em</th>
+						{#if showScore}<th class="px-3 py-2 font-medium whitespace-nowrap">Nota</th>{/if}
 						{#each questions as f (f.id)}
 							<th class="max-w-60 px-3 py-2 font-medium">{f.label}</th>
 						{/each}
@@ -228,15 +280,33 @@
 						{#if showDeliveries}
 							<th class="px-3 py-2 font-medium whitespace-nowrap">Integrações</th>
 						{/if}
+						{#if showBooking}
+							<th class="px-3 py-2 font-medium whitespace-nowrap">Reunião</th>
+						{/if}
 						<th class="px-3 py-2"><span class="sr-only">Ações</span></th>
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-gray-100">
-					{#each responses as r (r.id)}
+					{#each shown as r (r.id)}
 						<tr class="align-top hover:bg-gray-50">
 							<td class="px-3 py-2 whitespace-nowrap text-gray-500">
 								{dateTime.format(new Date(r.submitted_at))}
 							</td>
+							{#if showScore}
+								<td class="px-3 py-2 whitespace-nowrap">
+									{#if r.score}
+										{@const info = levelInfo(r.score.level)}
+										<span
+											class="rounded-full px-2 py-0.5 text-xs font-medium {levelBadge[
+												r.score.level
+											]}"
+										>
+											{info.icon}
+											{info.label} · {r.score.points}
+										</span>
+									{:else}<span class="text-gray-300">—</span>{/if}
+								</td>
+							{/if}
 							{#each questions as f (f.id)}
 								{@const text = formatAnswer(f, r.answers[f.id])}
 								<td class="max-w-60 px-3 py-2 break-words whitespace-pre-line text-gray-800">
@@ -269,6 +339,13 @@
 									</div>
 								</td>
 							{/if}
+							{#if showBooking}
+								<td class="px-3 py-2 whitespace-nowrap">
+									{#if r.booking}
+										{@render meeting(r.booking)}
+									{:else}<span class="text-gray-300">—</span>{/if}
+								</td>
+							{/if}
 							<td class="px-3 py-2 text-right whitespace-nowrap">
 								<button
 									onclick={() => (detail = r)}
@@ -289,6 +366,13 @@
 				</tbody>
 			</table>
 		</div>
+		{#if shown.length === 0}
+			<p class="mt-3 text-sm text-gray-500">
+				Nenhuma resposta desta temperatura entre as carregadas.{hasMore
+					? ' Carregue mais para procurar.'
+					: ''}
+			</p>
+		{/if}
 
 		{#if hasMore}
 			<button
@@ -330,6 +414,18 @@
 					✕
 				</button>
 			</div>
+			{#if detail.score}
+				{@const info = levelInfo(detail.score.level)}
+				<p class="mb-3 text-sm text-gray-700">
+					Nota do lead:
+					<span
+						class="rounded-full px-2 py-0.5 text-xs font-medium {levelBadge[detail.score.level]}"
+					>
+						{info.icon}
+						{info.label} · {detail.score.points}
+					</span>
+				</p>
+			{/if}
 			<dl class="space-y-3 text-sm">
 				{#each questions as f (f.id)}
 					{@const text = formatAnswer(f, detail.answers[f.id])}
@@ -341,6 +437,24 @@
 					</div>
 				{/each}
 			</dl>
+			{#if detail.booking}
+				<h3 class="mt-5 mb-2 border-t border-gray-200 pt-4 text-sm font-semibold text-gray-900">
+					Reunião
+				</h3>
+				<div class="text-sm">{@render meeting(detail.booking)}</div>
+				{#if detail.booking.last_error}
+					<p
+						class="mt-1 text-sm {detail.booking.status === 'failed'
+							? 'text-red-700'
+							: 'text-gray-500'}"
+					>
+						{friendlyError(detail.booking.last_error)}
+					</p>
+				{/if}
+				{#if detail.booking.meet_url}
+					<p class="mt-1 text-sm break-all text-gray-500">{detail.booking.meet_url}</p>
+				{/if}
+			{/if}
 			{#if detail.deliveries?.length}
 				{@const current = detail}
 				<h3 class="mt-5 mb-2 border-t border-gray-200 pt-4 text-sm font-semibold text-gray-900">

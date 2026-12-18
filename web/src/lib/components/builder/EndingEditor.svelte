@@ -1,13 +1,21 @@
 <script lang="ts">
-	import { variantEndingErrors, type Ending, type EndingVariant } from '#lib/ending.ts';
-	import { conditionSummary, isQuestion, type Field } from '#lib/forms.ts';
+	import {
+		endingCandidates,
+		variantEndingErrors,
+		type Ending,
+		type EndingVariant
+	} from '#lib/ending.ts';
+	import { conditionSummary, type Field } from '#lib/forms.ts';
 	import ConditionEditor from './ConditionEditor.svelte';
+	import type { Scoring } from '#lib/score.ts';
 	import EndingFields from './EndingFields.svelte';
 
 	let {
 		ending = $bindable(),
 		endings = $bindable(),
 		fields,
+		formId,
+		scoring,
 		expanded,
 		errors = [],
 		variantProblems = [],
@@ -16,12 +24,13 @@
 		ending: Ending;
 		endings: EndingVariant[];
 		fields: Field[];
+		formId: string;
+		scoring?: Scoring;
 		expanded: boolean;
 		errors?: string[];
 		variantProblems?: string[];
 		ontoggle: () => void;
 	} = $props();
-	let candidates = $derived(fields.filter(isQuestion));
 	let openVariants = $state(new Set<number>());
 	const variantErrors = (index: number) => variantEndingErrors(variantProblems, index);
 	function move(index: number, delta: -1 | 1) {
@@ -93,10 +102,16 @@
 				<div class="space-y-3 border-t p-4">
 					<ConditionEditor
 						bind:condition={variant.condition}
-						{candidates}
+						candidates={endingCandidates(fields, !!scoring, variant.condition)}
 						label="Mostrar esta tela quando…"
 					/>
-					<EndingFields bind:ending={variant.ending} {fields} errors={problems} />
+					<EndingFields
+						bind:ending={variant.ending}
+						{fields}
+						{formId}
+						{scoring}
+						errors={problems}
+					/>
 				</div>
 			{/if}
 		</section>
@@ -137,7 +152,7 @@
 			<span aria-hidden="true">{expanded ? '▲' : '▼'}</span>
 		</button>
 		{#if expanded}<div class="border-t p-4">
-				<EndingFields bind:ending {fields} {errors} />
+				<EndingFields bind:ending {fields} {formId} {scoring} {errors} />
 			</div>{/if}
 	</section>
 </div>

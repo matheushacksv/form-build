@@ -3,6 +3,7 @@
 	/* eslint-disable svelte/no-navigation-without-resolve -- every link here is an external http(s) URL set by the form author (checked by isHttpUrl) */
 	import { playEffect, type Effect } from '#lib/effects.ts';
 	import { assetUrl, isHttpUrl, videoEmbed, whatsappUrl, type Ending } from '#lib/ending.ts';
+	import BookingPicker from './BookingPicker.svelte';
 	import FbIcon from './FbIcon.svelte';
 
 	// Confirmation screen after submitting. In preview mode a redirect is described
@@ -11,11 +12,20 @@
 		ending,
 		formTitle,
 		preview = false,
+		bookingToken,
+		bookingPreview = false,
+		hasEmail = false,
 		onanother
 	}: {
 		ending: Ending;
 		formTitle: string;
 		preview?: boolean;
+		/** Given by the server only to leads that may book; without it the calendar stays hidden. */
+		bookingToken?: string;
+		/** Builder preview: show the calendar with sample times (the author's rules allow it). */
+		bookingPreview?: boolean;
+		/** The form has an email answer, so the calendar invite reaches the lead. */
+		hasEmail?: boolean;
 		/** Restarts the form; the link is hidden when missing or disabled by the author. */
 		onanother?: () => void;
 	} = $props();
@@ -109,6 +119,10 @@
 		<p class="leading-relaxed text-balance whitespace-pre-line text-(--fb-muted)">
 			{ending.message || `Obrigado por responder “${formTitle}”.`}
 		</p>
+
+		{#if ending.booking && (bookingToken || (preview && bookingPreview))}
+			<BookingPicker token={bookingToken} title={ending.booking.title} {hasEmail} />
+		{/if}
 
 		{#if video?.kind === 'iframe'}
 			<div

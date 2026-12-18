@@ -3,6 +3,7 @@
 
 import { buildPages, evaluateCondition, visibleFieldIds, visiblePages } from './conditions.ts';
 import type { Answers, FormPage } from './conditions.ts';
+import { SCORE_FIELD } from './score.ts';
 import { pickEnding, type Ending, type EndingVariant } from './ending.ts';
 import {
 	fieldTitle,
@@ -507,6 +508,8 @@ function ruleImpossible(
 	fields: Field[],
 	ownerIndex: number
 ): boolean {
+	// The lead temperature is only known after sending: never call it impossible.
+	if (r.field === SCORE_FIELD) return false;
 	const idx = fields.findIndex((f) => f.id === r.field);
 	const target = idx >= 0 ? fields[idx] : undefined;
 	if (!target || !isQuestion(target) || idx >= ownerIndex) {

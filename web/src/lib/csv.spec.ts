@@ -13,7 +13,8 @@ describe('csvCell', () => {
 	it('defuses formulas (CSV injection)', () => {
 		expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
 		expect(csvCell('+5511999')).toBe("'+5511999");
-		expect(csvCell('-1')).toBe("'-1");
+		expect(csvCell('-1+cmd')).toBe("'-1+cmd");
+		expect(csvCell('-15')).toBe('-15'); // plain negative number (lead score)
 	});
 });
 
@@ -74,5 +75,46 @@ describe('responsesCsv', () => {
 			'17/12/2026 15:04;Maria;55 (11) 99999-8888;Até 20 mil;meta;Enviado;Falhou: Token da Meta inválido ou expirado'
 		);
 		expect(lines[2]).toBe('17/12/2026 16:00;;;;;;');
+	});
+
+	it('adds score columns after the date only when some response has a score', () => {
+		const scored = [
+			{ ...responses[1], score: { points: 80, level: 'hot' as const } },
+			{ ...responses[1], id: 'r3', score: { points: 10, level: 'cold' as const } },
+			responses[1]
+		];
+		const lines = responsesCsv(questions, scored, []).slice(1).split('\r\n');
+		expect(lines[0]).toBe('Enviada em;Pontuação;Temperatura;Nome;WhatsApp;Faturamento');
+		expect(lines[1]).toBe('17/12/2026 16:00;80;Quente;;;');
+		expect(lines[2]).toBe('17/12/2026 16:00;10;Frio;;;');
+		expect(lines[3]).toBe('17/12/2026 16:00;;;;;');
+	});
+});
+
+describe('responsesCsv booking columns', () => {
+	const q: Field[] = [{ id: 'nome', type: 'short_text', label: 'Nome', required: false }];
+	const base = { id: '1', form_id: 'f', version: 1, answers: { nome: 'Ana' } };
+	it('adds Reunião and Atendente only when some response has a booking', () => {
+		const none = responsesCsv(q, [{ ...base, submitted_at: '2026-12-18T12:00:00Z' }], []);
+		expect(none).not.toContain('Reunião');
+		const some = responsesCsv(
+			q,
+			[
+				{
+					...base,
+					submitted_at: '2026-12-18T12:00:00Z',
+					booking: {
+						start_at: '2026-12-21T12:30:00Z',
+						end_at: '2026-12-21T13:00:00Z',
+						seller: 'Bia',
+						status: 'failed'
+					}
+				},
+				{ ...base, id: '2', submitted_at: '2026-12-18T12:00:00Z' }
+			],
+			[]
+		);
+		expect(some).toContain(';Reunião;Atendente\r\n');
+		expect(some).toContain('21/12 às 09:30 (falhou no Pipedrive);Bia');
 	});
 });

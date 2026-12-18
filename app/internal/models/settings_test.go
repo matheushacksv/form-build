@@ -35,3 +35,14 @@ func TestValidateSettingsTrustText(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestValidateSettingsScoring(t *testing.T) {
+	if got := ValidateSettings(Settings{Scoring: &Scoring{Warm: -100000, Hot: 100000}}); len(got) != 0 {
+		t.Fatalf("boundary values should pass: %v", got)
+	}
+	got := ValidateSettings(Settings{Scoring: &Scoring{Warm: -100001, Hot: -100001}})
+	want := []string{"settings.scoring.warm: must be between -100000 and 100000", "settings.scoring.hot: must be between -100000 and 100000", "settings.scoring.hot: must be greater than warm"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

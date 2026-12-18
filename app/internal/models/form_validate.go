@@ -235,6 +235,9 @@ func validateOptions(f *Field, p string, add func(string, string, ...any)) {
 	seen := map[string]bool{}
 	for j, o := range f.Options {
 		op := fmt.Sprintf("%s.options[%d]", p, j)
+		if o.Points < -1000 || o.Points > 1000 {
+			add(op+".points", "must be between -1000 and 1000")
+		}
 		if o.Value == "" {
 			add(op+".value", "is required")
 		} else if seen[o.Value] {

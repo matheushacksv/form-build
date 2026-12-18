@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"form/internal/booking"
 	"form/internal/middleware"
 	"form/internal/models"
 	"form/internal/repository"
@@ -28,7 +29,7 @@ type responseRequest struct {
 }
 
 // SubmitResponse stores a public submission to a published form.
-func SubmitResponse(forms *repository.FormRepository, responses *repository.ResponseRepository, enqueue ...func(context.Context, string, string) error) gin.HandlerFunc {
+func SubmitResponse(forms *repository.FormRepository, responses *repository.ResponseRepository, bookings *booking.Service, enqueue ...func(context.Context, string, string) error) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ctx := c.Request.Context()
 		live, err := forms.GetLiveVersion(ctx, c.Param("id"), 0)
@@ -56,6 +57,7 @@ func SubmitResponse(forms *repository.FormRepository, responses *repository.Resp
 
 		resp := &models.Response{FormID: live.FormID, VersionID: live.ID, Answers: cleaned, Meta: models.SanitizeMeta(req.Meta),
 			Tracking: models.SanitizeTracking(req.Tracking, c.ClientIP(), c.Request.UserAgent())}
+		resp.Score = models.ComputeScore(live.Settings.Scoring, live.Fields, cleaned)
 		if err := responses.Create(ctx, resp); err != nil {
 			respondResponseError(c, "create response", err)
 			return
@@ -65,7 +67,13 @@ func SubmitResponse(forms *repository.FormRepository, responses *repository.Resp
 				log.Printf("enqueue integration delivery: %v", err)
 			}
 		}
-		c.JSON(http.StatusCreated, gin.H{"id": resp.ID, "version": live.Version, "submitted_at": resp.SubmittedAt})
+		out := gin.H{"id": resp.ID, "version": live.Version, "submitted_at": resp.SubmittedAt}
+		if bookings != nil {
+			if token := bookings.Offer(ctx, live, cleaned, resp.Score, resp.ID); token != "" {
+				out["booking_token"] = token
+			}
+		}
+		c.JSON(http.StatusCreated, out)
 	}
 }
 

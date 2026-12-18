@@ -30,6 +30,7 @@
 		errors = [],
 		expanded,
 		conditionText = '',
+		scoring = false,
 		pathsDone = [],
 		oncreatepaths,
 		ontoggle,
@@ -50,6 +51,8 @@
 		expanded: boolean;
 		/** Human summary of the condition, shown on the collapsed card. */
 		conditionText?: string;
+		/** Lead scoring is on: each option shows its points. */
+		scoring?: boolean;
 		/** Option values that already have a path after this question's etapa. */
 		pathsDone?: string[];
 		oncreatepaths?: (values: string[], withEndings: boolean) => void;
@@ -232,9 +235,27 @@
 							<input
 								type="text"
 								bind:value={option.label}
-								class={inputClass}
+								class="{inputClass} min-w-0"
 								aria-label="Opção {oi + 1}"
 							/>
+							{#if scoring}
+								<input
+									type="number"
+									step="1"
+									min="-1000"
+									max="1000"
+									placeholder="0"
+									aria-label="Pontos da opção {oi + 1}"
+									title="Pontos que esta opção soma na nota do lead"
+									value={option.points ?? ''}
+									oninput={(e) => {
+										const n = e.currentTarget.valueAsNumber;
+										option.points = Number.isFinite(n) ? Math.trunc(n) : undefined;
+									}}
+									class="w-20 shrink-0 rounded-lg border-gray-300 px-2 text-sm focus:border-brand-500 focus:ring-brand-500"
+								/>
+								<span class="shrink-0 text-xs text-gray-500" aria-hidden="true">pontos</span>
+							{/if}
 							<button
 								type="button"
 								class="{smallButton} relative grid size-8 shrink-0 place-items-center overflow-hidden {extrasOpen[

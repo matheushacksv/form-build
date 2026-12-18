@@ -69,6 +69,26 @@ func TestValidateEndingWhatsApp(t *testing.T) {
 	}
 }
 
+func TestValidateEndingBooking(t *testing.T) {
+	cases := []struct {
+		ending  Ending
+		scoring *Scoring
+		want    string
+	}{
+		{Ending{Booking: &EndingBooking{Show: "bad"}}, nil, "ending.booking.show: must be empty, warm or hot"},
+		{Ending{Booking: &EndingBooking{Show: "hot"}}, nil, "ending.booking.show: needs lead scoring"},
+		{Ending{Booking: &EndingBooking{Show: "hot"}}, &Scoring{Warm: 20, Hot: 80}, ""},
+		{Ending{Type: EndingRedirect, RedirectURL: "https://example.com", Booking: &EndingBooking{}}, nil, "ending.booking: only allowed when type is message"},
+		{Ending{Booking: &EndingBooking{Title: strings.Repeat("é", 121)}}, nil, "ending.booking.title: must be at most 120 characters"},
+	}
+	for _, tc := range cases {
+		got := strings.Join(ValidateEnding(tc.ending, tc.scoring), "\n")
+		if tc.want == "" && got != "" || tc.want != "" && !strings.Contains(got, tc.want) {
+			t.Errorf("want %q, got %q", tc.want, got)
+		}
+	}
+}
+
 func TestValidateFieldsDefaultCountry(t *testing.T) {
 	ok := ValidateFields([]Field{{ID: "p", Type: FieldPhone, Label: "Tel", DefaultCountry: "PT"}})
 	if len(ok) != 0 {
@@ -82,5 +102,14 @@ func TestValidateFieldsDefaultCountry(t *testing.T) {
 		if !strings.Contains(bad, want) {
 			t.Fatalf("want %q in %q", want, bad)
 		}
+	}
+}
+
+func TestValidateOptionPoints(t *testing.T) {
+	fields := []Field{{ID: "pick", Type: FieldSingleChoice, Label: "Pick", Options: []Option{{Value: "a", Label: "A", Points: -1001}, {Value: "b", Label: "B", Points: 1001}}}}
+	got := ValidateFields(fields)
+	want := []string{"fields[0].options[0].points: must be between -1000 and 1000", "fields[0].options[1].points: must be between -1000 and 1000"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }

@@ -1,6 +1,8 @@
 import { isEmptyAnswer, visibleFieldIds, type Answer, type Answers } from './conditions.ts';
 import type { Theme, Welcome, Settings } from './design.ts';
 import type { Ending, EndingVariant } from './ending.ts';
+import type { ResponseBooking } from './booking.ts';
+import type { Score } from './score.ts';
 import type { Field } from './forms.ts';
 import { formatPhone, phoneError } from './phone.ts';
 import { META_KEYS, type Meta } from './tracking.ts';
@@ -29,6 +31,10 @@ export interface FormResponse {
 	answers: Record<string, Answer>;
 	submitted_at: string;
 	meta?: Meta;
+	/** Missing when the form had no scoring. */
+	score?: Score;
+	/** Meeting picked on the ending screen. */
+	booking?: ResponseBooking;
 	/** Status of each integration (webhook, Pipedrive, Meta) for this response. */
 	deliveries?: ResponseDelivery[];
 }

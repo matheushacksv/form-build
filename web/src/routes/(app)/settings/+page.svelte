@@ -8,6 +8,7 @@
 	import { accountStatusText, connectError, tokenTail } from '#lib/integrations.ts';
 	import type { PipedriveAccount } from '#lib/integrations.ts';
 
+	import BookingSellers from '#lib/components/BookingSellers.svelte';
 	import Team from '#lib/components/Team.svelte';
 	const path = '/me/integrations/pipedrive';
 	let account = $state<PipedriveAccount | null>(null);
@@ -145,5 +146,6 @@
 					{/if}
 				{/if}
 			</div>
-		</section>{/if}
+		</section>
+		<BookingSellers />{/if}
 </main>

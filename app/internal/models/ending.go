@@ -48,6 +48,8 @@ type Ending struct {
 	// Effect plays when the screen opens; Confetti is the older form of effect "confetti".
 	Effect   *Effect `json:"effect,omitempty"`
 	Confetti bool    `json:"confetti,omitempty"`
+	// Booking shows the calendar on this screen (message endings only).
+	Booking *EndingBooking `json:"booking,omitempty"`
 	// HideSubmitAnother removes the "submit another response" link.
 	HideSubmitAnother bool `json:"hide_submit_another,omitempty"`
 
@@ -71,8 +73,9 @@ var (
 )
 
 // ValidateEnding returns problems as "ending.<field>: <message>".
-func ValidateEnding(e Ending) []string {
+func ValidateEnding(e Ending, scoring ...*Scoring) []string {
 	var errs []string
+	scoringOn := len(scoring) > 0 && scoring[0] != nil
 	add := func(field, format string, args ...any) {
 		errs = append(errs, "ending."+field+": "+fmt.Sprintf(format, args...))
 	}
@@ -96,6 +99,22 @@ func ValidateEnding(e Ending) []string {
 			return
 		}
 		checkURL(field, placeholderPattern.ReplaceAllString(raw, "x"))
+	}
+	if e.Booking != nil {
+		switch e.Booking.Show {
+		case "", "warm", "hot":
+		default:
+			add("booking.show", "must be empty, warm or hot")
+		}
+		if (e.Booking.Show == "warm" || e.Booking.Show == "hot") && !scoringOn {
+			add("booking.show", "needs lead scoring")
+		}
+		if len([]rune(e.Booking.Title)) > 120 {
+			add("booking.title", "must be at most 120 characters")
+		}
+		if e.Type == EndingRedirect {
+			add("booking", "only allowed when type is message")
+		}
 	}
 
 	switch e.Type {

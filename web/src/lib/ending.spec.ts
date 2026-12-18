@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	cleanEnding,
 	cleanEndingVariants,
+	endingCandidates,
 	pickEnding,
 	splitEndingProblems,
 	variantEndingErrors,
@@ -206,4 +207,81 @@ describe('cleanEnding whatsapp', () => {
 		expect(variantEndingErrors(['endings[0].ending.effect.kind: unknown effect'], 0)[0]).toMatch(
 			/não existe/
 		));
+});
+
+describe('pickEnding with the lead score', () => {
+	const hot: EndingVariant = {
+		condition: { logic: 'all', rules: [{ field: '_score', operator: 'equals', value: 'hot' }] },
+		ending: { title: 'Vamos conversar' }
+	};
+	it('matches the temperature of the lead', () => {
+		expect(pickEnding({}, [hot], [], {}, { points: 80, level: 'hot' })).toEqual(hot.ending);
+		expect(pickEnding({}, [hot], [], {}, { points: 5, level: 'cold' })).toEqual({});
+	});
+	it('never matches without scoring', () => expect(pickEnding({}, [hot], [], {})).toEqual({}));
+});
+
+describe('cleanEnding booking', () => {
+	it('keeps an empty booking (always) and trims the title', () => {
+		expect(cleanEnding({ booking: {} })).toEqual({ booking: {} });
+		expect(cleanEnding({ booking: { show: '', title: '  ' } })).toEqual({ booking: {} });
+		expect(cleanEnding({ booking: { show: 'hot', title: ' Agende ' } })).toEqual({
+			booking: { show: 'hot', title: 'Agende' }
+		});
+	});
+	it('drops booking of redirects and when missing', () => {
+		expect(cleanEnding({ type: 'redirect', booking: {} })).toEqual({ type: 'redirect' });
+		expect(cleanEnding({ title: 'a' })).toEqual({ title: 'a' });
+	});
+});
+
+describe('scoring problems of endings', () => {
+	it('translates a rule using the score while scoring is off', () =>
+		expect(
+			variantEndingErrors(['endings[1].condition.rules[0].field: lead scoring is off'], 1)[0]
+		).toBe('A pontuação do lead está desligada. Ligue em Aparência ou troque esta regra.'));
+	it('translates booking problems of the default and of variant endings', () => {
+		const r = splitEndingProblems([
+			'ending.booking.show: must be empty, warm or hot',
+			'ending.booking.show: needs lead scoring',
+			'ending.booking.title: must be at most 120 characters',
+			'ending.booking: only allowed when type is message'
+		]);
+		expect(r.other).toEqual([]);
+		expect(r.ending[0]).toMatch(/quem vê a agenda/);
+		expect(r.ending[1]).toMatch(/pontuação do lead/);
+		expect(r.ending[2]).toMatch(/120/);
+		expect(r.ending[3]).toMatch(/tipo mensagem/);
+		const v = variantEndingErrors(
+			[
+				'endings[0].ending.booking.show: needs lead scoring',
+				'endings[0].ending.booking.title: must be at most 120 characters',
+				'endings[0].ending.booking: only allowed when type is message'
+			],
+			0
+		);
+		expect(v[0]).toMatch(/pontuação do lead/);
+		expect(v[1]).toMatch(/120/);
+		expect(v[2]).toMatch(/tipo mensagem/);
+	});
+});
+
+describe('endingCandidates', () => {
+	const fields = [
+		{ id: 'a', type: 'short_text', label: 'A', required: false },
+		{ id: 'p', type: 'page', label: 'P', required: false }
+	] as Field[];
+	const rule = (field: string) => ({
+		logic: 'all' as const,
+		rules: [{ field, operator: 'equals' as const, value: 'hot' }]
+	});
+	it('puts the temperature first while scoring is on', () =>
+		expect(endingCandidates(fields, true).map((f) => f.id)).toEqual(['_score', 'a']));
+	it('leaves it out when scoring is off, unless a rule still uses it', () => {
+		expect(endingCandidates(fields, false, rule('a')).map((f) => f.id)).toEqual(['a']);
+		expect(endingCandidates(fields, false, rule('_score')).map((f) => f.id)).toEqual([
+			'_score',
+			'a'
+		]);
+	});
 });

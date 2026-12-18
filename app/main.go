@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"form/config"
 	"form/internal/auth"
+	"form/internal/booking"
 	"form/internal/cleanup"
 	"form/internal/database"
 	"form/internal/handlers"
@@ -86,17 +87,24 @@ func main() {
 		cleaner := &cleanup.Uploads{Repo: repository.NewUploadRepository(pool), Store: store, TTL: cfg.UploadOrphanTTL}
 		cleaner.Start(context.Background(), cfg.UploadCleanupInterval)
 	}
-	registerRoutes(r, cfg, pool, store, integrationService)
+	go registerRoutes(r, cfg, pool, store, integrationService).Start(context.Background())
 	r.Run(":" + cfg.Port)
 }
 
-func registerRoutes(r *gin.Engine, cfg *config.Config, pool *pgxpool.Pool, store *storage.Storage, integrationService *integrations.Service) {
+// registerRoutes returns the booking service, whose background retries main starts.
+func registerRoutes(r *gin.Engine, cfg *config.Config, pool *pgxpool.Pool, store *storage.Storage, integrationService *integrations.Service) *booking.Service {
 	userRepo := repository.NewUserRepository(pool)
 	formRepo := repository.NewFormRepository(pool)
 	responseRepo := repository.NewResponseRepository(pool)
 	uploadRepo := repository.NewUploadRepository(pool)
 	analyticsRepo := repository.NewAnalyticsRepository(pool)
 	r.GET("/health", handlers.Health(pool))
+
+	google, err := booking.NewGoogle(cfg.GoogleServiceAccount, cfg.GoogleCompanies)
+	if err != nil {
+		log.Fatal(err)
+	}
+	bookingService := booking.New(pool, google, integrationService, booking.NewSigner(cfg.JWTSecret))
 
 	tokens := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL)
 	requireAuth := middleware.RequireAuth(tokens, userRepo.SessionCheck)
@@ -147,6 +155,17 @@ func registerRoutes(r *gin.Engine, cfg *config.Config, pool *pgxpool.Pool, store
 	forms.GET("/:id/responses/:responseId", handlers.GetResponse(formRepo, responseRepo))
 	forms.DELETE("/:id/responses/:responseId", middleware.RequireAdmin, handlers.DeleteResponse(formRepo, responseRepo))
 
+	bookingHandlers := handlers.RegisterBooking(formRepo, bookingService)
+	forms.GET("/:id/booking", middleware.RequireAdmin, bookingHandlers.GetConfig)
+	forms.PUT("/:id/booking", middleware.RequireAdmin, bookingHandlers.SaveConfig)
+	bookingAdmin := r.Group("/booking", requireAuth, middleware.RequireAdmin)
+	bookingAdmin.GET("/sellers", bookingHandlers.ListSellers)
+	bookingAdmin.POST("/sellers", bookingHandlers.CreateSeller)
+	bookingAdmin.PUT("/sellers/:id", bookingHandlers.UpdateSeller)
+	bookingAdmin.DELETE("/sellers/:id", bookingHandlers.DeleteSeller)
+	bookingAdmin.GET("/pipedrive-users", bookingHandlers.PipedriveUsers)
+	bookingAdmin.GET("/deal-labels", bookingHandlers.DealLabels)
+
 	forms.GET("/:id/analytics", handlers.GetAnalytics(formRepo, analyticsRepo))
 
 	r.POST("/uploads", requireAuth, handlers.CreateUpload(store, uploadRepo))
@@ -154,7 +173,9 @@ func registerRoutes(r *gin.Engine, cfg *config.Config, pool *pgxpool.Pool, store
 	r.HEAD("/files/:id", handlers.ServeFile(store, uploadRepo))
 
 	r.GET("/public/forms/:id", handlers.GetPublicForm(formRepo))
-	r.POST("/public/forms/:id/responses", handlers.SubmitResponse(formRepo, responseRepo, integrationService.EnqueueResponse))
+	r.POST("/public/forms/:id/responses", handlers.SubmitResponse(formRepo, responseRepo, bookingService, integrationService.EnqueueResponse))
 	r.POST("/public/forms/:id/events", handlers.TrackEvent(formRepo, analyticsRepo))
-
+	r.POST("/public/bookings/slots", bookingHandlers.Slots)
+	r.POST("/public/bookings", bookingHandlers.Book)
+	return bookingService
 }

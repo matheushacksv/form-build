@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { humanizeFieldError } from './forms.ts';
+import { cleanField, conditionSummary, humanizeFieldError, type Field } from './forms.ts';
 
 describe('humanizeFieldError for blocks and display', () => {
 	const t = humanizeFieldError;
@@ -60,5 +60,33 @@ describe('humanizeFieldError for effects, reactions and calculators', () => {
 		expect(t('block.play', 'must be scratch or wheel')).toMatch(/raspadinha/);
 		expect(t('block.suffix', 'must be at most 30 characters')).toMatch(/depois.*30/);
 		expect(t('block.prefix', 'must be at most 12 characters')).toMatch(/antes.*12/);
+	});
+});
+
+describe('option points', () => {
+	const field = (points: unknown[]): Field => ({
+		id: 'q',
+		type: 'multiple_choice',
+		label: 'Q',
+		required: false,
+		options: points.map((p, i) => ({ value: `o${i}`, label: `O${i}`, points: p as number }))
+	});
+	it('keeps integers, drops zero and non numbers', () =>
+		expect(
+			cleanField(field([30, -10, 0, undefined, NaN, 1.5, '7'])).options?.map((o) => o.points)
+		).toEqual([30, -10, undefined, undefined, undefined, undefined, undefined]));
+	it('translates the API problem', () =>
+		expect(humanizeFieldError('options[2].points', 'must be between -1000 and 1000')).toMatch(
+			/Opção 3.*1000/
+		));
+	it('names the temperature in condition summaries', () => {
+		const cond = {
+			logic: 'all' as const,
+			rules: [{ field: '_score', operator: 'equals' as const, value: 'hot' }]
+		};
+		expect(conditionSummary(cond, [])).toBe('Temperatura do lead é Quente');
+		expect(
+			conditionSummary({ ...cond, rules: [{ ...cond.rules[0], operator: 'not_equals' }] }, [])
+		).toBe('Temperatura do lead não é Quente');
 	});
 });

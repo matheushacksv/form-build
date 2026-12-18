@@ -27,7 +27,7 @@ func TestValidateEndingVariants(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ValidateEndingVariants([]EndingVariant{tt.variant}, fields)
+			got := ValidateEndingVariants([]EndingVariant{tt.variant}, fields, Settings{})
 			if tt.want == "" && len(got) != 0 {
 				t.Fatalf("unexpected problems: %v", got)
 			}
@@ -43,5 +43,16 @@ func TestValidateEndingVariants(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestValidateEndingVariantScoreField(t *testing.T) {
+	variant := EndingVariant{Condition: &Condition{Logic: LogicAll, Rules: []Rule{{Field: ScoreField, Operator: OpEquals, Value: "hot"}}}}
+	if got := ValidateEndingVariants([]EndingVariant{variant}, nil, Settings{}); len(got) != 1 || got[0] != "endings[0].condition.rules[0].field: lead scoring is off" {
+		t.Fatalf("scoring off: %v", got)
+	}
+	settings := Settings{Scoring: &Scoring{Warm: 20, Hot: 80}}
+	if got := ValidateEndingVariants([]EndingVariant{variant}, nil, settings); len(got) != 0 {
+		t.Fatalf("scoring on: %v", got)
 	}
 }

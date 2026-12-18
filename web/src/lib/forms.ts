@@ -2,6 +2,7 @@
 
 import { blockLabel, cleanBlock, isBlock, type Block } from './blocks.ts';
 import { cleanEffect, type Effect } from './effects.ts';
+import { MAX_POINTS, SCORE_FIELD, SCORE_QUESTION } from './score.ts';
 import type { Theme, Welcome, Settings } from './design.ts';
 import type { Ending, EndingVariant } from './ending.ts';
 
@@ -49,6 +50,8 @@ export interface Option {
 	effect?: Effect;
 	/** single_choice only: short message shown after picking it, before moving on (max 80). */
 	reaction?: string;
+	/** Added to the lead score when picked (Settings.scoring). */
+	points?: number;
 }
 
 export interface Rule {
@@ -311,7 +314,8 @@ export function cleanField(f: Field): Field {
 			...(o.image_url?.trim() ? { image_url: o.image_url.trim() } : {}),
 			...(o.icon?.trim() ? { icon: o.icon.trim() } : {}),
 			...(cleanEffect(o.effect) ? { effect: cleanEffect(o.effect) } : {}),
-			...(f.type === 'single_choice' && o.reaction?.trim() ? { reaction: o.reaction.trim() } : {})
+			...(f.type === 'single_choice' && o.reaction?.trim() ? { reaction: o.reaction.trim() } : {}),
+			...(Number.isInteger(o.points) && o.points ? { points: o.points } : {})
 		}));
 	if (isText(f.type)) {
 		if (isNum(f.min_length)) out.min_length = f.min_length;
@@ -503,6 +507,12 @@ const FIELD_ERROR_TEXT: [RegExp, RegExp, (m: RegExpExecArray, p: RegExpExecArray
 			`Opção ${Number(p[1]) + 1}: a imagem precisa de um endereço completo, começando com https://.`
 	],
 	[
+		/^options\[(\d+)\]\.points$/,
+		/./,
+		(_, p) =>
+			`Opção ${Number(p[1]) + 1}: a pontuação deve ser um número inteiro de -${MAX_POINTS} a ${MAX_POINTS}.`
+	],
+	[
 		/^options\[(\d+)\]\.icon$/,
 		/./,
 		(_, p) => `Opção ${Number(p[1]) + 1}: o ícone aceita no máximo 16 caracteres.`
@@ -585,9 +595,16 @@ export function newOption(n: number): Option {
 export function conditionSummary(cond: Condition | undefined, fields: Field[]): string {
 	if (!cond || cond.rules.length === 0) return '';
 	const parts = cond.rules.map((r) => {
-		const target = fields.find((f) => f.id === r.field);
+		const target =
+			fields.find((f) => f.id === r.field) ??
+			(r.field === SCORE_FIELD ? SCORE_QUESTION : undefined);
 		if (!target) return `(pergunta removida)`;
-		const op = operatorLabel(r.operator, target.type);
+		const op =
+			target === SCORE_QUESTION && r.operator === 'equals'
+				? 'é'
+				: target === SCORE_QUESTION && r.operator === 'not_equals'
+					? 'não é'
+					: operatorLabel(r.operator, target.type);
 		if (!needsValue(r.operator)) return `${target.label} ${op}`;
 		let value: string;
 		if (typeof r.value === 'boolean') value = r.value ? 'marcada' : 'desmarcada';

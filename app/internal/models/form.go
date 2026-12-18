@@ -35,11 +35,11 @@ type Form struct {
 // CheckProblems fills Problems from the working copy.
 func (f *Form) CheckProblems() {
 	f.Problems = ValidateForm(f.Title, f.Fields)
-	f.Problems = append(f.Problems, ValidateEnding(f.Ending)...)
+	f.Problems = append(f.Problems, ValidateEnding(f.Ending, f.Settings.Scoring)...)
 	f.Problems = append(f.Problems, ValidateTheme(f.Theme)...)
 	f.Problems = append(f.Problems, ValidateWelcome(f.Welcome)...)
 	f.Problems = append(f.Problems, ValidateSettings(f.Settings)...)
-	f.Problems = append(f.Problems, ValidateEndingVariants(f.Endings, f.Fields)...)
+	f.Problems = append(f.Problems, ValidateEndingVariants(f.Endings, f.Fields, f.Settings)...)
 	if f.Problems == nil {
 		f.Problems = []string{}
 	}
@@ -182,6 +182,8 @@ type Option struct {
 	// message shown before moving on.
 	Effect   *Effect `json:"effect,omitempty"`
 	Reaction string  `json:"reaction,omitempty"`
+	// Points added to the lead score when picked (Settings.Scoring).
+	Points int `json:"points,omitempty"`
 }
 
 type Logic string

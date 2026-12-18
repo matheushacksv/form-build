@@ -268,6 +268,8 @@ describe('flowWarnings', () => {
 		]);
 		expect(ids([plan, q('a')], [{ condition: undefined, ending: {} }])).toEqual(['nocond:0']);
 	});
+	it('does not call a rule on the lead temperature impossible', () =>
+		expect(ids([plan], [{ condition: eq('_score', 'hot'), ending: {} }])).toEqual([]));
 });
 
 describe('conditionsExclusive', () => {

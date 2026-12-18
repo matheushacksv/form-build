@@ -17,11 +17,24 @@ type Settings struct {
 	// unless HideTrustBadge; TrustText replaces the default sentence.
 	HideTrustBadge bool   `json:"hide_trust_badge,omitempty"`
 	TrustText      string `json:"trust_text,omitempty"`
+	// Scoring turns lead scoring on; nil means off.
+	Scoring *Scoring `json:"scoring,omitempty"`
 }
 
 // ValidateSettings returns problems as "settings.<field>: <message>".
 func ValidateSettings(s Settings) []string {
 	var problems []string
+	if s.Scoring != nil {
+		if s.Scoring.Warm < -100000 || s.Scoring.Warm > 100000 {
+			problems = append(problems, "settings.scoring.warm: must be between -100000 and 100000")
+		}
+		if s.Scoring.Hot < -100000 || s.Scoring.Hot > 100000 {
+			problems = append(problems, "settings.scoring.hot: must be between -100000 and 100000")
+		}
+		if s.Scoring.Hot <= s.Scoring.Warm {
+			problems = append(problems, "settings.scoring.hot: must be greater than warm")
+		}
+	}
 	if s.ProgressStyle != "" && s.ProgressStyle != "runner" && s.ProgressStyle != "piggy" {
 		problems = append(problems, "settings.progress_style: must be empty, runner or piggy")
 	}

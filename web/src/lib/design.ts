@@ -1,5 +1,7 @@
 // Presentation settings mirroring app/internal/models/theme.go and settings.go.
 
+import type { Scoring } from './score.ts';
+
 export type ThemeMode = 'dark' | 'light';
 export type ThemeTransition = 'up' | 'side' | 'fade' | 'zoom' | 'none';
 
@@ -48,6 +50,8 @@ export interface Settings {
 	hide_trust_badge?: boolean;
 	/** Replaces the default trust sentence (max 160). */
 	trust_text?: string;
+	/** Lead scoring; missing means off. */
+	scoring?: Scoring;
 }
 
 /** Copy without empty strings and false flags, so unchanged settings stay '{}'. */
@@ -66,4 +70,12 @@ export const TRUST_TEXT = 'Seus dados estão seguros e protegidos pela LGPD.';
 // API payload builders. Workers may add type-specific rules.
 export const cleanTheme = (t: Theme): Theme => compact(t);
 export const cleanWelcome = (w: Welcome): Welcome => (w.enabled ? compact(w) : {});
-export const cleanSettings = (s: Settings): Settings => compact(s);
+export const cleanSettings = (s: Settings): Settings =>
+	compact({
+		...s,
+		// The API only takes whole numbers; a box being retyped counts as 0.
+		scoring: s.scoring && {
+			warm: Math.trunc(s.scoring.warm) || 0,
+			hot: Math.trunc(s.scoring.hot) || 0
+		}
+	});

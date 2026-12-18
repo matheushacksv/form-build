@@ -504,9 +504,11 @@ func (s *Service) deliverPipedrive(ctx context.Context, cfg map[string]any, payl
 			Title string `json:"title"`
 		} `json:"form"`
 		Response struct {
-			Meta    map[string]string `json:"meta"`
-			Answers map[string]any    `json:"answers"`
-			Fields  []struct {
+			Meta       map[string]string `json:"meta"`
+			Answers    map[string]any    `json:"answers"`
+			Score      *int              `json:"score"`
+			ScoreLevel string            `json:"score_level"`
+			Fields     []struct {
 				ID, Label, Type string
 				Value           any
 			} `json:"fields"`
@@ -523,6 +525,13 @@ func (s *Service) deliverPipedrive(ctx context.Context, cfg map[string]any, payl
 	for k, v := range p.Response.Meta {
 		values["meta."+k] = v
 		labels["meta."+k] = k
+	}
+	if p.Response.Score != nil {
+		values["score.points"] = *p.Response.Score
+		labels["score.points"] = "Pontuação"
+		level := map[string]string{"hot": "Quente", "warm": "Morno", "cold": "Frio"}[p.Response.ScoreLevel]
+		values["score.level"] = level
+		labels["score.level"] = "Classificação"
 	}
 
 	// Resolve mapped answers. Nothing is created before this succeeds.
@@ -690,12 +699,17 @@ func (s *Service) deliverPipedrive(ctx context.Context, cfg map[string]any, payl
 		return 0, errors.New("Pipedrive deal response had no id")
 	}
 	// The deal exists: from here on a failure is a warning, never a retry.
+	s.saveCreated(ctx, dealID, personID)
 	var note strings.Builder
 	note.WriteString("Resposta do formulário: " + html.EscapeString(p.Form.Title) + "<br>")
 	for _, f := range p.Response.Fields {
 		if value, ok := formatValue(f.Value); ok {
 			note.WriteString(html.EscapeString(f.Label) + ": " + html.EscapeString(value) + "<br>")
 		}
+	}
+	if p.Response.Score != nil {
+		level := map[string]string{"hot": "Quente", "warm": "Morno", "cold": "Frio"}[p.Response.ScoreLevel]
+		note.WriteString(fmt.Sprintf("Pontuação: %d (%s)<br>", *p.Response.Score, html.EscapeString(level)))
 	}
 	writeMetaNote(&note, p.Response.Meta)
 	status, _, err = s.pipedrive(ctx, token, http.MethodPost, "../v1/notes", map[string]any{"deal_id": dealID, "content": note.String()})

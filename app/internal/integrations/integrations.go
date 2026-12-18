@@ -87,7 +87,7 @@ func (s *Service) ProcessOne(ctx context.Context) (bool, error) {
 			WHEN x->>'type'='single_choice' THEN coalesce((SELECT o->'label' FROM jsonb_array_elements(x->'options') o WHERE o->>'value'=r.answers->>(x->>'id') LIMIT 1),r.answers->(x->>'id'))
 			WHEN x->>'type'='multiple_choice' AND jsonb_typeof(r.answers->(x->>'id'))='array' THEN (SELECT jsonb_agg(coalesce((SELECT o->'label' FROM jsonb_array_elements(x->'options') o WHERE o->>'value'=a LIMIT 1),to_jsonb(a))) FROM jsonb_array_elements_text(r.answers->(x->>'id')) a)
 			ELSE r.answers->(x->>'id') END) ORDER BY ord),'[]'::jsonb) -- fields[].value carries option labels for choice questions; answers keep the raw option values.
-		FROM jsonb_array_elements(fv.fields) WITH ORDINALITY AS field(x,ord) WHERE x->>'type' <> 'page'))),r.tracking
+		FROM jsonb_array_elements(fv.fields) WITH ORDINALITY AS field(x,ord) WHERE x->>'type' <> 'page')) || CASE WHEN r.score IS NOT NULL THEN jsonb_build_object('score',r.score,'score_level',r.score_level) ELSE '{}'::jsonb END),r.tracking
 		FROM integration_deliveries d JOIN form_integrations i ON i.id=d.integration_id JOIN responses r ON r.id=d.response_id JOIN form_versions fv ON fv.id=r.version_id JOIN forms f ON f.id=fv.form_id
 		WHERE d.status='pending' AND d.response_id IS NOT NULL AND d.next_attempt_at<=now() ORDER BY d.next_attempt_at,d.created_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED`).Scan(&d.ID, &d.IntegrationID, &d.ResponseID, &d.Kind, &d.Attempts, &d.Config, &d.AssignedOwner, &d.CompanyID, &d.Payload, &d.Tracking)
 	if err != nil {
@@ -210,7 +210,7 @@ func (s *Service) Deliver(ctx context.Context, d Delivery) (int, error) {
 		if d.AssignedOwner != nil {
 			owner = *d.AssignedOwner
 		}
-		return s.deliverPipedrive(ctx, cfg, d.Payload, owner)
+		return s.deliverPipedrive(context.WithValue(ctx, deliveryIDKey{}, d.ID), cfg, d.Payload, owner)
 	}
 	if d.Kind == "meta" {
 		return s.deliverMeta(ctx, cfg, d)

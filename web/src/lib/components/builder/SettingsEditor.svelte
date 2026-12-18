@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { TRUST_TEXT, type Settings } from '#lib/design.ts';
+	import type { Field } from '#lib/forms.ts';
+	import ScoringEditor from './ScoringEditor.svelte';
 
 	const labels: Record<string, string> = {
 		layout: 'Formato de navegação inválido.',
@@ -13,12 +15,16 @@
 	};
 	let {
 		settings = $bindable(),
+		fields,
 		problems = []
 	}: {
 		settings: Settings;
+		/** Cleaned questions, for the lead score. */
+		fields: Field[];
 		/** Raw API problems starting with "settings.". */
 		problems?: string[];
 	} = $props();
+	const isScoring = (p: string) => p.startsWith('settings.scoring');
 	function translated(problem: string) {
 		const match = /^settings\.([^:]+): (.*)$/.exec(problem);
 		return match ? (labels[match[1]] ?? problem) : problem;
@@ -125,5 +131,8 @@
 			/>
 		</label>
 	{/if}
-	{#each problems as p (p)}<p class="mt-1 text-sm text-red-600">{translated(p)}</p>{/each}
+	{#each problems.filter((p) => !isScoring(p)) as p (p)}<p class="mt-1 text-sm text-red-600">
+			{translated(p)}
+		</p>{/each}
 </div>
+<ScoringEditor bind:settings {fields} problems={problems.filter(isScoring)} />

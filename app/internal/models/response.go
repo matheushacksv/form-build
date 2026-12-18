@@ -19,6 +19,10 @@ type Response struct {
 	// Tracking is matching data for the Meta Conversions API (see SanitizeTracking).
 	// Never sent to the dashboard nor to webhooks.
 	Tracking map[string]string `json:"-"`
+	// Score is nil when the form had no scoring.
+	Score *Score `json:"score,omitempty"`
+	// Booking is the meeting picked on the ending screen, if any (read only).
+	Booking *ResponseBooking `json:"booking,omitempty"`
 	// Deliveries is the status of each integration for this response (read only).
 	Deliveries json.RawMessage `json:"deliveries,omitempty"`
 }

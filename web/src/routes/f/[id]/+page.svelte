@@ -19,6 +19,8 @@
 	let sending = $state(false);
 	let meta: Meta = {};
 	let stage = $state<Stage>('form');
+	// Only in memory: it is the key to book a meeting and must not outlive this answer.
+	let bookingToken = $state<string>();
 	// Bumped to restart the form (first page, fresh state) after "send another".
 	let runKey = $state(0);
 
@@ -66,15 +68,19 @@
 		// Meta Ads: the same event_id goes to the API (Conversions API) and the Pixel.
 		const tracking = form.meta_pixel_id ? collectTracking(meta.fbclid) : undefined;
 		try {
-			await api(`/public/forms/${form.id}/responses`, {
-				method: 'POST',
-				body: JSON.stringify({
-					answers: buildSubmission(form.fields, answers),
-					version: form.version,
-					meta,
-					tracking
-				})
-			});
+			const saved = await api<{ booking_token?: string } | undefined>(
+				`/public/forms/${form.id}/responses`,
+				{
+					method: 'POST',
+					body: JSON.stringify({
+						answers: buildSubmission(form.fields, answers),
+						version: form.version,
+						meta,
+						tracking
+					})
+				}
+			);
+			bookingToken = saved?.booking_token;
 			// Only after the response is stored: a conversion without a lead would
 			// teach the campaign to optimize for nothing.
 			if (tracking) {
@@ -115,6 +121,7 @@
 		answers = hiddenAnswersFromUrl(form.fields, page.url.searchParams);
 		errors = {};
 		generalError = '';
+		bookingToken = undefined;
 		stage = form.welcome.enabled ? 'welcome' : 'form';
 		runKey++;
 	}
@@ -131,6 +138,7 @@
 			{errors}
 			{generalError}
 			submitting={sending}
+			{bookingToken}
 			onsubmit={submit}
 			onrestart={answerAgain}
 			onstart={() => trackOnce('start')}

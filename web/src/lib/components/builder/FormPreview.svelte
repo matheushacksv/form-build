@@ -1,6 +1,9 @@
 <script lang="ts">
 	import type { Answers } from '#lib/conditions.ts';
+	import { bookingAllowed } from '#lib/booking.ts';
+	import { pickEnding } from '#lib/ending.ts';
 	import { clientErrors } from '#lib/responses.ts';
+	import { computeScore, levelInfo } from '#lib/score.ts';
 	import type { RunnerForm, Stage } from '#lib/runner.ts';
 	import FormRunner from '../FormRunner.svelte';
 
@@ -31,6 +34,16 @@
 		errors = clientErrors(form.fields, answers);
 		if (Object.keys(errors).length === 0) screen = 'ending';
 	}
+
+	let score = $derived(computeScore(form.settings?.scoring, form.fields, answers));
+
+	let ending = $derived(
+		pickEnding(form.ending, form.endings, form.fields, answers, score ?? undefined)
+	);
+	// Says why the calendar the author turned on is missing from this simulation.
+	let bookingHidden = $derived(
+		screen === 'ending' && !!ending.booking && !bookingAllowed(ending.booking, score ?? undefined)
+	);
 
 	let tabs = $derived<[Stage, string][]>([
 		...(form.welcome.enabled ? [['welcome', 'Boas-vindas'] as [Stage, string]] : []),
@@ -78,4 +91,15 @@
 	/>
 {/key}
 
+{#if bookingHidden}
+	<p class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+		A agenda não aparece para esta nota. Responda a simulação com opções que valem mais pontos para
+		vê-la.
+	</p>
+{/if}
+{#if score}
+	<p class="mt-2 text-xs text-gray-600">
+		Pontuação nesta simulação: {score.points} · {levelInfo(score.level).label}
+	</p>
+{/if}
 <p class="mt-3 text-xs text-gray-400">Pré-visualização: as respostas aqui não são enviadas.</p>

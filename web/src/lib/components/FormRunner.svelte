@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { visibleFieldIds, type Answers } from '#lib/conditions.ts';
+	import { bookingAllowed } from '#lib/booking.ts';
 	import { pickEnding } from '#lib/ending.ts';
+	import { computeScore } from '#lib/score.ts';
 	import { pipeEnding, pipeFields } from '#lib/pipe.ts';
 	import type { RunnerForm, Stage } from '#lib/runner.ts';
 	import { buildSteps, trailingLoading, visibleSteps } from '#lib/steps.ts';
@@ -23,6 +25,7 @@
 		generalError = '',
 		submitting = false,
 		preview = false,
+		bookingToken,
 		onsubmit,
 		onrestart,
 		onstart,
@@ -36,6 +39,8 @@
 		generalError?: string;
 		submitting?: boolean;
 		preview?: boolean;
+		/** Token to book a meeting, answered by the server when this lead may book. */
+		bookingToken?: string;
 		onsubmit?: () => void;
 		/** "Enviar outra resposta" on the ending screen. */
 		onrestart?: () => void;
@@ -53,9 +58,17 @@
 
 	// Placeholders like {nome} are filled from the current answers.
 	let fields = $derived(pipeFields(form.fields, answers));
+	let score = $derived(computeScore(form.settings?.scoring, form.fields, answers));
 	let ending = $derived(
-		pipeEnding(pickEnding(form.ending, form.endings, form.fields, answers), form.fields, answers)
+		pipeEnding(
+			pickEnding(form.ending, form.endings, form.fields, answers, score),
+			form.fields,
+			answers
+		)
 	);
+
+	let bookingPreview = $derived(preview && bookingAllowed(ending.booking, score));
+	let hasEmail = $derived(form.fields.some((f) => f.type === 'email' && !!answers[f.id]));
 
 	// A trailing loading screen plays between sending and the ending, only right after a
 	// submit (opening the ending tab in the builder shows the ending at once). The
@@ -122,6 +135,9 @@
 						{ending}
 						formTitle={form.title || 'Sem título'}
 						{preview}
+						{bookingToken}
+						{bookingPreview}
+						{hasEmail}
 						onanother={onrestart}
 					/>
 				{/if}

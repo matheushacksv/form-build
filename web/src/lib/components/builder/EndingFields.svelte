@@ -1,15 +1,25 @@
 <script lang="ts">
 	import { isHttpUrl, videoEmbed, videoLink, type Ending } from '#lib/ending.ts';
 	import type { Field } from '#lib/forms.ts';
+	import type { Scoring } from '#lib/score.ts';
 	import PhoneInput from '../PhoneInput.svelte';
+	import BookingEditor from './BookingEditor.svelte';
 	import EffectPicker from './EffectPicker.svelte';
 	import ImageInput from './ImageInput.svelte';
 	import VariablesHint from './VariablesHint.svelte';
 	let {
 		ending = $bindable(),
 		fields,
+		formId,
+		scoring,
 		errors = []
-	}: { ending: Ending; fields: Field[]; errors?: string[] } = $props();
+	}: {
+		ending: Ending;
+		fields: Field[];
+		formId: string;
+		scoring?: Scoring;
+		errors?: string[];
+	} = $props();
 	let radioId = $state(Math.random().toString(36).slice(2));
 	const linkHint = (v: string | undefined) =>
 		v && !isHttpUrl(v.trim()) ? 'Use um endereço completo, começando com https://' : '';
@@ -185,6 +195,52 @@
 				}
 			}
 		/>
+		<fieldset class="space-y-3 rounded-lg border border-gray-200 p-3">
+			<legend class="px-1 text-sm font-medium text-gray-700">Agenda</legend>
+			<label class="flex items-center gap-2 text-sm text-gray-700">
+				<input
+					type="checkbox"
+					checked={!!ending.booking}
+					onchange={(e) => (ending.booking = e.currentTarget.checked ? {} : undefined)}
+					class="rounded border-gray-300 text-brand-800"
+				/>
+				Mostrar agenda para marcar reunião
+			</label>
+			{#if ending.booking}
+				<label class="block text-sm text-gray-700">
+					Quem vê a agenda
+					<select
+						value={ending.booking.show ?? ''}
+						onchange={(e) =>
+							(ending.booking = {
+								...ending.booking,
+								show: (e.currentTarget.value as '' | 'warm' | 'hot') || undefined
+							})}
+						class="mt-1 {inputClass}"
+					>
+						<option value="">Todos</option>
+						<option value="hot" disabled={!scoring}>Só leads quentes</option>
+						<option value="warm" disabled={!scoring}>Leads quentes e mornos</option>
+					</select>
+					{#if !scoring}
+						<span class="mt-1 block text-xs text-gray-500">
+							Ligue a pontuação do lead em Aparência
+						</span>
+					{/if}
+				</label>
+				<label class="block text-sm text-gray-700">
+					Título
+					<input
+						type="text"
+						bind:value={ending.booking.title}
+						maxlength="120"
+						placeholder="Escolha o melhor horário"
+						class="mt-1 {inputClass}"
+					/>
+				</label>
+				<BookingEditor {formId} {fields} />
+			{/if}
+		</fieldset>
 		<label class="flex items-center gap-2 text-sm text-gray-700">
 			<input
 				type="checkbox"
