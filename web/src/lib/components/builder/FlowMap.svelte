@@ -13,6 +13,7 @@
 		type FlowRow
 	} from '#lib/flow.ts';
 	import type { Condition, Field } from '#lib/forms.ts';
+	import type { Scoring } from '#lib/score.ts';
 	import AddMenu from './AddMenu.svelte';
 	import MenuPopover from './MenuPopover.svelte';
 
@@ -23,6 +24,7 @@
 		welcomeEnabled,
 		welcomeTitle = '',
 		onePerScreen,
+		scoring,
 		selected = null,
 		onopen,
 		onaddpage,
@@ -38,6 +40,8 @@
 		welcomeEnabled: boolean;
 		welcomeTitle?: string;
 		onePerScreen: boolean;
+		/** Set when the form gives points: the simulator then picks the ending by score too. */
+		scoring?: Scoring;
 		/** Node id of the open editor panel. */
 		selected?: string | null;
 		onopen: (nodeId: string) => void;
@@ -64,7 +68,7 @@
 
 	let flow = $derived(buildFlow(fields, ending, endings));
 	let warnings = $derived(flowWarnings(fields, ending, endings));
-	let asked = $derived(conditionFields(fields, endings));
+	let asked = $derived(conditionFields(fields, endings, scoring));
 
 	// Wider than the screen (phones, big branches): start centered on the flow.
 	let scroller = $state<HTMLElement>();
@@ -78,7 +82,13 @@
 	let picked = $derived(Object.keys(answers).filter((k) => asked.some((f) => f.id === k)));
 	let sim = $derived(
 		simOpen && picked.length
-			? simulate(fields, ending, endings, Object.fromEntries(picked.map((k) => [k, answers[k]])))
+			? simulate(
+					fields,
+					ending,
+					endings,
+					Object.fromEntries(picked.map((k) => [k, answers[k]])),
+					scoring
+				)
 			: null
 	);
 	let reached = $derived(

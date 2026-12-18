@@ -1256,6 +1256,7 @@
 							welcomeEnabled={!!welcome.enabled}
 							welcomeTitle={welcome.title}
 							onePerScreen={settings.layout === 'one_per_screen'}
+							scoring={settings.scoring}
 							selected={panelNode}
 							onopen={openFlowNode}
 							onaddpage={(point: FlowPoint) => addStage(point)}

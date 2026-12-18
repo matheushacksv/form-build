@@ -5,7 +5,8 @@
 import type { Ending, EndingVariant } from './ending.ts';
 import type { Settings, Theme, Welcome } from './design.ts';
 import { buildPages } from './conditions.ts';
-import { conditionSummary, type Condition, type Field, type Option } from './forms.ts';
+import { DEMO_TEMPLATE } from './demo-template.ts';
+import { conditionSummary, fieldTitle, type Condition, type Field, type Option } from './forms.ts';
 
 export interface FormPayload {
 	title: string;
@@ -356,7 +357,8 @@ export const TEMPLATES: FormTemplate[] = [
 			settings: {},
 			theme: {}
 		}
-	}
+	},
+	DEMO_TEMPLATE
 ];
 
 export const BLANK_TEMPLATE: FormTemplate = {
@@ -396,7 +398,7 @@ export function templateOutline(p: FormPayload): {
 		title: pg.marker?.label || `Etapa ${i + 1}`,
 		when: conditionSummary(pg.marker?.condition, p.fields),
 		questions: pg.questions.map((f) => ({
-			label: f.label,
+			label: fieldTitle(f),
 			when: conditionSummary(f.condition, p.fields)
 		}))
 	}));

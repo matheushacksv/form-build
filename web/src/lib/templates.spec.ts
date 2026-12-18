@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { cleanEnding } from './ending.ts';
 import { flowWarnings } from './flow.ts';
-import { OPERATORS_BY_TYPE, isChoice, needsValue, type Condition, type Field } from './forms.ts';
+import {
+	OPERATORS_BY_TYPE,
+	fieldTitle,
+	isChoice,
+	needsValue,
+	type Condition,
+	type Field
+} from './forms.ts';
+import { SCORE_FIELD, SCORE_QUESTION } from './score.ts';
 import { cleanTheme, cleanWelcome } from './design.ts';
 import { simulate } from './flow.ts';
 import {
@@ -24,7 +32,8 @@ const ALLOWED_TYPES = [
 	'multiple_choice',
 	'checkbox',
 	'hidden',
-	'page'
+	'page',
+	'block'
 ];
 
 /** Same rules as ValidateFields in app/internal/models/form_validate.go. */
@@ -37,7 +46,8 @@ function problems(fields: Field[]): string[] {
 		for (const r of c.rules) {
 			const target = earlier.get(r.field);
 			if (!target) return out.push(`${where}: ${r.field} is not an earlier field`);
-			if (target.type === 'page') return out.push(`${where}: ${r.field} is a page`);
+			if (target.type === 'page' || target.type === 'block')
+				return out.push(`${where}: ${r.field} is not a question`);
 			if (!OPERATORS_BY_TYPE[target.type].includes(r.operator))
 				return out.push(`${where}: operator ${r.operator} on ${target.type}`);
 			if (!needsValue(r.operator)) continue;
@@ -53,10 +63,11 @@ function problems(fields: Field[]): string[] {
 	};
 	fields.forEach((f, i) => {
 		const p = `fields[${i}] (${f.id})`;
-		if (!ID.test(f.id)) out.push(`${p}: bad id`);
+		if (!ID.test(f.id) && f.id !== SCORE_FIELD) out.push(`${p}: bad id`);
 		if (earlier.has(f.id)) out.push(`${p}: duplicate id`);
 		if (!ALLOWED_TYPES.includes(f.type)) out.push(`${p}: unknown type`);
-		if (!f.label.trim()) out.push(`${p}: no label`);
+		if (!fieldTitle(f)) out.push(`${p}: no label`);
+		if ((f.type === 'block') !== !!f.block) out.push(`${p}: block without content`);
 		if (f.type === 'page') {
 			if (f.required || f.options?.length) out.push(`${p}: page has question settings`);
 			if (i + 1 === fields.length || fields[i + 1].type === 'page')
@@ -114,6 +125,8 @@ describe('templates', () => {
 			});
 
 			it('ending conditions use existing questions and option values', () => {
+				// Only endings may look at the score, so it joins the questions just here.
+				const score: Field[] = p.settings.scoring ? [{ ...SCORE_QUESTION, id: SCORE_FIELD }] : [];
 				const probes = p.endings.map((v): Field => ({
 					id: 'zz_probe',
 					type: 'short_text',
@@ -121,7 +134,7 @@ describe('templates', () => {
 					required: false,
 					condition: v.condition
 				}));
-				expect(probes.flatMap((probe) => problems([...p.fields, probe]))).toEqual([]);
+				expect(probes.flatMap((probe) => problems([...p.fields, ...score, probe]))).toEqual([]);
 			});
 
 			it('has no flow warnings', () => {
@@ -148,6 +161,19 @@ describe('templates', () => {
 
 describe('template paths', () => {
 	const get = (id: string) => TEMPLATES.find((t) => t.id === id)!.payload;
+
+	it('apresentação: one page per area, and an ending per score', () => {
+		const p = get('apresentacao');
+		const areas = p.fields.find((f) => f.id === 'area')!.options!.map((o) => o.value);
+		for (const area of areas) {
+			const { pages } = simulate(p.fields, p.ending, p.endings, { area }, p.settings.scoring);
+			const seen = areas.filter((a) => pages.has(`page:caminho_${a}`));
+			expect(seen).toEqual([area]);
+		}
+		const ending = (uso: string) =>
+			simulate(p.fields, p.ending, p.endings, { uso }, p.settings.scoring).endingIndex;
+		expect([ending('agora'), ending('mes'), ending('olhando')]).toEqual([0, 1, -1]);
+	});
 
 	it('qualificação: high revenue gets the specialist ending and its own step', () => {
 		const p = get('qualificacao');

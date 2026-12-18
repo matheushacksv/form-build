@@ -3,7 +3,7 @@
 
 import { buildPages, evaluateCondition, visibleFieldIds, visiblePages } from './conditions.ts';
 import type { Answers, FormPage } from './conditions.ts';
-import { SCORE_FIELD } from './score.ts';
+import { computeScore, SCORE_FIELD, type Scoring } from './score.ts';
 import { pickEnding, type Ending, type EndingVariant } from './ending.ts';
 import {
 	fieldTitle,
@@ -476,24 +476,40 @@ export function simulate(
 	fields: Field[],
 	ending: Ending,
 	variants: EndingVariant[],
-	answers: Answers
+	answers: Answers,
+	scoring?: Scoring
 ): Simulation {
 	const visible = visibleFieldIds(fields, answers);
 	const seen = visiblePages(buildPages(fields), visible);
-	const picked = pickEnding(ending, variants, fields, answers);
+	const picked = pickEnding(
+		ending,
+		variants,
+		fields,
+		answers,
+		computeScore(scoring, fields, answers)
+	);
 	return {
 		pages: new Set(seen.map((p) => pageNodeId(p.key))),
 		endingIndex: variants.findIndex((v) => v.ending === picked)
 	};
 }
 
-/** Questions used in any page, question or ending condition, in form order. */
-export function conditionFields(fields: Field[], variants: EndingVariant[]): Field[] {
+/**
+ * Questions used in any page, question or ending condition, in form order. When an
+ * ending looks at the score, the questions that give points decide it too.
+ */
+export function conditionFields(
+	fields: Field[],
+	variants: EndingVariant[],
+	scoring?: Scoring
+): Field[] {
 	const used = new Set<string>();
 	const add = (c: Condition | undefined) => c?.rules.forEach((r) => used.add(r.field));
 	for (const f of fields) add(f.condition);
 	for (const v of variants) add(v.condition);
-	return fields.filter((f) => used.has(f.id) && isQuestion(f));
+	const points = (f: Field) =>
+		!!scoring && used.has(SCORE_FIELD) && !!f.options?.some((o) => o.points);
+	return fields.filter((f) => isQuestion(f) && (used.has(f.id) || points(f)));
 }
 
 // ---------- warnings ----------
