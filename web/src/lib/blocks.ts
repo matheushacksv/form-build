@@ -39,7 +39,7 @@ export interface Block {
 	highlight?: boolean;
 	/** http(s) link or "/files/<id>" (see assetUrl in ending.ts). The photo, in a testimonial. */
 	image_url?: string;
-	/** YouTube, Vimeo or a video file (see videoEmbed in ending.ts). */
+	/** YouTube, Vimeo, Panda Video or a video file (see videoEmbed in ending.ts). */
 	video_url?: string;
 	/** testimonial: who said it, and their role or city. */
 	author?: string;

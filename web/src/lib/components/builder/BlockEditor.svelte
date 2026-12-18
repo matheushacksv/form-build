@@ -7,7 +7,7 @@
 		type BlockItem,
 		type BlockKind
 	} from '#lib/blocks.ts';
-	import { videoEmbed } from '#lib/ending.ts';
+	import { videoEmbed, videoLink } from '#lib/ending.ts';
 	import type { Field } from '#lib/forms.ts';
 	import CalcEditor from './CalcEditor.svelte';
 	import ImageInput from './ImageInput.svelte';
@@ -42,7 +42,7 @@
 	let items = $derived(block.items ?? []);
 	let videoHint = $derived(
 		block.video_url && !videoEmbed(block.video_url.trim())
-			? 'Use um link do YouTube, do Vimeo ou de um arquivo .mp4/.webm.'
+			? 'Use um link do YouTube, Vimeo, Panda Video ou de um arquivo .mp4/.webm.'
 			: ''
 	);
 
@@ -161,11 +161,11 @@
 
 	{#if uses('video_url')}
 		<label class="block text-sm text-gray-700">
-			Vídeo (YouTube, Vimeo ou arquivo)
+			Vídeo (YouTube, Vimeo, Panda Video ou arquivo)
 			<input
 				type="url"
-				bind:value={block.video_url}
-				placeholder="https://youtu.be/…"
+				bind:value={() => block.video_url, (v) => (block.video_url = v && videoLink(v))}
+				placeholder="Cole o link ou o código de incorporação"
 				class="mt-1 {inputClass}"
 			/>
 			{#if videoHint}<span class="mt-1 block text-xs text-amber-700">{videoHint}</span>{/if}

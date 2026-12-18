@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { videoEmbed } from '#lib/ending.ts';
 
-	// YouTube/Vimeo player or a video file, 16:9 like the ending screen.
+	// YouTube/Vimeo/Panda Video player or a video file, 16:9 like the ending screen.
 	let { url }: { url?: string } = $props();
 	let video = $derived(videoEmbed(url));
 </script>

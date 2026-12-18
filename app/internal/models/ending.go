@@ -35,7 +35,7 @@ type Ending struct {
 	// ImageURL is shown above the message: an http(s) link or an uploaded file
 	// path ("/files/<id>", see UploadPathPattern).
 	ImageURL string `json:"image_url,omitempty"`
-	// VideoURL is a YouTube or Vimeo link, or a direct .mp4/.webm/.ogg file.
+	// VideoURL is a YouTube, Vimeo or Panda Video link, or a direct .mp4/.webm/.ogg file.
 	VideoURL string `json:"video_url,omitempty"`
 	// Optional call-to-action button; label and URL go together.
 	ButtonLabel string `json:"button_label,omitempty"`
@@ -55,8 +55,11 @@ type Ending struct {
 }
 
 var (
-	youTubeHosts   = []string{"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtube-nocookie.com"}
-	vimeoHosts     = []string{"vimeo.com", "www.vimeo.com", "player.vimeo.com"}
+	youTubeHosts = []string{"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtube-nocookie.com"}
+	vimeoHosts   = []string{"vimeo.com", "www.vimeo.com", "player.vimeo.com"}
+	// Panda Video serves each account from its own player subdomain.
+	pandaHost      = regexp.MustCompile(`^player-vz-[a-z0-9-]+\.tv\.pandavideo\.com(\.br)?$`)
+	pandaVideoID   = regexp.MustCompile(`^[\w-]+$`)
 	videoFileExt   = regexp.MustCompile(`(?i)\.(mp4|webm|ogg)$`)
 	errNotHTTPLink = "must be a full http(s) link"
 
@@ -152,7 +155,7 @@ func validateVideoURL(raw string) []string {
 		return []string{errNotHTTPLink}
 	}
 	if !isSupportedVideo(u) {
-		return []string{"must be a YouTube or Vimeo link, or a .mp4/.webm/.ogg file"}
+		return []string{"must be a YouTube, Vimeo or Panda Video link, or a .mp4/.webm/.ogg file"}
 	}
 	return nil
 }
@@ -205,6 +208,9 @@ func isSupportedVideo(u *url.URL) bool {
 		if host == h {
 			return true
 		}
+	}
+	if pandaHost.MatchString(host) {
+		return strings.Trim(u.Path, "/") == "embed" && pandaVideoID.MatchString(u.Query().Get("v"))
 	}
 	return videoFileExt.MatchString(path.Clean(u.Path))
 }

@@ -14,7 +14,7 @@ export interface Ending {
 	/** Plain text; line breaks are kept. */
 	message?: string;
 	image_url?: string;
-	/** YouTube or Vimeo link, or a direct .mp4/.webm/.ogg file. */
+	/** YouTube, Vimeo or Panda Video link, or a direct .mp4/.webm/.ogg file. */
 	video_url?: string;
 	button_label?: string;
 	button_url?: string;
@@ -131,7 +131,16 @@ export function assetUrl(raw: string | undefined): string | undefined {
 
 export type VideoEmbed = { kind: 'iframe'; src: string } | { kind: 'file'; src: string };
 
-/** Turns a YouTube/Vimeo page link into an embeddable player URL, or accepts a video file. */
+/**
+ * People often paste the whole embed code (Panda Video only offers that): keeps just the
+ * address of its <iframe>. Anything else is returned as typed.
+ */
+export function videoLink(raw: string): string {
+	const src = /<iframe[^>]*\ssrc\s*=\s*["']([^"']+)["']/i.exec(raw)?.[1];
+	return src ? src.replaceAll('&amp;', '&').replace(/^\/\//, 'https://') : raw;
+}
+
+/** Turns a YouTube/Vimeo/Panda Video link into an embeddable player URL, or accepts a video file. */
 export function videoEmbed(raw: string | undefined): VideoEmbed | null {
 	if (!isHttpUrl(raw)) return null;
 	const u = new URL(raw);
@@ -154,6 +163,11 @@ export function videoEmbed(raw: string | undefined): VideoEmbed | null {
 		const id = parts.find((p) => /^\d+$/.test(p));
 		if (id) return { kind: 'iframe', src: `https://player.vimeo.com/video/${id}` };
 	}
+	// Each Panda Video account has its own player subdomain; the query also carries player options.
+	if (/^player-vz-[a-z0-9-]+\.tv\.pandavideo\.com(\.br)?$/.test(host)) {
+		const ok = parts.join('/') === 'embed' && /^[\w-]+$/.test(u.searchParams.get('v') ?? '');
+		return ok ? { kind: 'iframe', src: `https://${u.host}/embed/${u.search}` } : null;
+	}
 	if (/\.(mp4|webm|ogg)$/i.test(u.pathname)) return { kind: 'file', src: u.href };
 	return null;
 }
@@ -165,7 +179,7 @@ const ENDING_ERROR_TEXT: Record<string, string> = {
 	image_url:
 		'Imagem inválida: envie um arquivo ou use um endereço completo, começando com https://.',
 	video_url:
-		'Link do vídeo inválido: use um link do YouTube, do Vimeo ou de um arquivo .mp4/.webm.',
+		'Link do vídeo inválido: use um link do YouTube, Vimeo, Panda Video ou de um arquivo .mp4/.webm.',
 	button: 'Preencha o texto e o link do botão (ou deixe os dois vazios).',
 	button_url: 'Link do botão inválido: use um endereço completo, começando com https://.',
 	button_label: 'O texto do botão é longo demais.',

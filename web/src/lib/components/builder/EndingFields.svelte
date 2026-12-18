@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { isHttpUrl, videoEmbed, type Ending } from '#lib/ending.ts';
+	import { isHttpUrl, videoEmbed, videoLink, type Ending } from '#lib/ending.ts';
 	import type { Field } from '#lib/forms.ts';
 	import PhoneInput from '../PhoneInput.svelte';
 	import EffectPicker from './EffectPicker.svelte';
@@ -15,7 +15,7 @@
 		v && !isHttpUrl(v.trim()) ? 'Use um endereço completo, começando com https://' : '';
 	let videoHint = $derived(
 		ending.video_url && !videoEmbed(ending.video_url.trim())
-			? 'Use um link do YouTube, do Vimeo ou de um arquivo .mp4/.webm.'
+			? 'Use um link do YouTube, Vimeo, Panda Video ou de um arquivo .mp4/.webm.'
 			: ''
 	);
 	const inputClass =
@@ -99,11 +99,11 @@
 		<VariablesHint {fields} oninsert={(v: string) => insertText('message', v)} />
 		<ImageInput bind:value={ending.image_url} label="Imagem da tela final" />
 		<label class="block text-sm text-gray-700">
-			Vídeo (YouTube, Vimeo ou arquivo)
+			Vídeo (YouTube, Vimeo, Panda Video ou arquivo)
 			<input
 				type="url"
-				bind:value={ending.video_url}
-				placeholder="https://youtu.be/…"
+				bind:value={() => ending.video_url, (v) => (ending.video_url = v && videoLink(v))}
+				placeholder="Cole o link ou o código de incorporação"
 				class="mt-1 {inputClass}"
 			/>
 			{#if videoHint}<span class={hintClass}>{videoHint}</span>{/if}

@@ -7,6 +7,7 @@ import {
 	variantEndingErrors,
 	videoEmbed,
 	whatsappUrl,
+	videoLink,
 	type EndingVariant
 } from './ending.ts';
 import type { Field } from './forms.ts';
@@ -27,6 +28,18 @@ describe('videoEmbed', () => {
 			kind: 'iframe',
 			src: 'https://player.vimeo.com/video/76979871'
 		});
+	});
+
+	it('embeds Panda Video, from the link or the pasted embed code', () => {
+		const src = 'https://player-vz-1a2b-3c4.tv.pandavideo.com.br/embed/?v=0f1e-aa&color=fff';
+		expect(videoEmbed(src)).toEqual({ kind: 'iframe', src });
+		const code = `<iframe id="panda-0f1e" src="${src.replace('&', '&amp;')}" allowfullscreen></iframe>`;
+		expect(videoLink(code)).toBe(src);
+		expect(videoLink('https://youtu.be/abc')).toBe('https://youtu.be/abc');
+		expect(videoEmbed('https://player-vz-1a2b.tv.pandavideo.com.br/embed/')).toBeNull();
+		expect(
+			videoEmbed('https://player-vz-1a2b.tv.pandavideo.com.br.evil.com/embed/?v=a')
+		).toBeNull();
 	});
 
 	it('accepts video files and rejects the rest', () => {

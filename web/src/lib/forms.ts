@@ -476,12 +476,12 @@ const FIELD_ERROR_TEXT: [RegExp, RegExp, (m: RegExpExecArray, p: RegExpExecArray
 	[
 		/^block\.video_url$/,
 		/is required/,
-		() => 'Cole o link do vídeo (YouTube, Vimeo ou arquivo .mp4/.webm).'
+		() => 'Cole o link do vídeo (YouTube, Vimeo, Panda Video ou arquivo .mp4/.webm).'
 	],
 	[
 		/^block\.video_url$/,
 		/./,
-		() => 'Use um link do YouTube, do Vimeo ou de um arquivo .mp4/.webm.'
+		() => 'Use um link do YouTube, Vimeo, Panda Video ou de um arquivo .mp4/.webm.'
 	],
 	[/^block\.(\w+)$/, /is required/, (_, p) => `Falta preencher: ${BLOCK_PROP_NAME[p[1]] ?? p[1]}.`],
 	[
