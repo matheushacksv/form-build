@@ -26,9 +26,12 @@ function randomId(): string {
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** Anonymous session id of this tab for a form; lives in sessionStorage. */
-export function sessionId(formId: string): string {
-	const key = SESSION_PREFIX + formId;
+/**
+ * Anonymous session id of this tab for a form; lives in sessionStorage. During an A/B
+ * test it is separate per test, so a session from before the test does not hide the visit.
+ */
+export function sessionId(formId: string, experimentId?: string): string {
+	const key = SESSION_PREFIX + formId + (experimentId ? `:${experimentId}` : '');
 	try {
 		const saved = sessionStorage.getItem(key);
 		if (saved) return saved;
@@ -44,10 +47,20 @@ export function sessionId(formId: string): string {
  * Fire-and-forget funnel event. Never throws and never waits: uses sendBeacon and
  * falls back to a keepalive fetch.
  */
-export function track(formId: string, kind: EventKind, stepKey = ''): void {
+export function track(
+	formId: string,
+	kind: EventKind,
+	stepKey = '',
+	experiment?: { id: string; variant: 'a' | 'b' }
+): void {
 	try {
 		const url = `/api/public/forms/${encodeURIComponent(formId)}/events`;
-		const body = JSON.stringify({ session_id: sessionId(formId), kind, step_key: stepKey });
+		const body = JSON.stringify({
+			session_id: sessionId(formId, experiment?.id),
+			kind,
+			step_key: stepKey,
+			...(experiment ? { experiment: experiment.id, variant: experiment.variant } : {})
+		});
 		if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
 			// A Blob with an explicit type makes the beacon a JSON request.
 			if (navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }))) return;

@@ -185,7 +185,7 @@ func ListFormVersions(repo *repository.FormRepository) gin.HandlerFunc {
 // GetPublicForm serves the latest published version without authentication.
 func GetPublicForm(repo *repository.FormRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		v, err := repo.GetLiveVersion(c.Request.Context(), c.Param("id"), 0)
+		v, experiment, err := repo.GetPublicVersion(c.Request.Context(), c.Param("id"), c.Query("ab"), nil)
 		if err != nil {
 			respondFormError(c, "get public form", err)
 			return
@@ -204,6 +204,7 @@ func GetPublicForm(repo *repository.FormRepository) gin.HandlerFunc {
 			Welcome:       v.Welcome,
 			Settings:      v.Settings,
 			Endings:       v.Endings,
+			Experiment:    experiment,
 		})
 	}
 }
@@ -251,6 +252,12 @@ func respondFormError(c *gin.Context, op string, err error) {
 		return
 	case errors.Is(err, repository.ErrInvalidState):
 		c.JSON(http.StatusConflict, gin.H{"error": "only published forms can be closed"})
+		return
+	case errors.Is(err, repository.ErrVariantForm):
+		c.JSON(http.StatusConflict, gin.H{"error": "variant_form"})
+		return
+	case errors.Is(err, repository.ErrExperimentRunning):
+		c.JSON(http.StatusConflict, gin.H{"error": "experiment_running"})
 		return
 	}
 	log.Printf("%s: %v", op, err)

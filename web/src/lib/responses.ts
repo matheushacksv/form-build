@@ -1,3 +1,4 @@
+import type { Variant } from './experiment.ts';
 import { isEmptyAnswer, visibleFieldIds, type Answer, type Answers } from './conditions.ts';
 import type { Theme, Welcome, Settings } from './design.ts';
 import type { Ending, EndingVariant } from './ending.ts';
@@ -22,6 +23,8 @@ export interface PublicForm {
 	meta_pixel_id?: string;
 	/** Event both the Pixel and the Conversions API send (default Lead). */
 	meta_event_name?: string;
+	/** Set while an A/B test runs: which version this visitor got. */
+	experiment?: { id: string; variant: Variant };
 }
 
 export interface FormResponse {

@@ -99,6 +99,8 @@ export interface Form {
 	id: string;
 	owner_id: string | null;
 	company_id: string;
+	/** Set on the hidden form that holds version B of an A/B test: the form under test. */
+	variant_of?: string | null;
 	title: string;
 	description: string;
 	fields: Field[];
@@ -133,6 +135,8 @@ export interface FormVersion {
 	endings: EndingVariant[];
 	published_at: string;
 	response_count: number;
+	/** It was version B of an A/B test. */
+	variant_b?: boolean;
 }
 
 export interface FormSummary {

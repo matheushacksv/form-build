@@ -5,6 +5,7 @@
 
 	import { confirmDialog, toast } from '#lib/feedback.svelte.ts';
 	import { api } from '#lib/api.ts';
+	import type { Experiments } from '#lib/experiment.ts';
 	import { formatMeeting } from '#lib/booking.ts';
 	import { isQuestion, type Form, type FormVersion } from '#lib/forms.ts';
 	import {
@@ -61,12 +62,28 @@
 	let version = $derived(versions?.find((v) => v.version === selected) ?? null);
 	let questions = $derived((version?.fields ?? []).filter(isQuestion));
 
+	// A/B test running: answers of version B sit under their own version in the selector.
+	let testRunning = $state(false);
+	$effect(() => {
+		let stale = false;
+		api<Experiments>(`/forms/${form.id}/experiment`)
+			.then((e) => {
+				if (!stale) testRunning = e.current?.status === 'running';
+			})
+			.catch(() => {});
+		return () => (stale = true);
+	});
+
 	async function loadVersions() {
 		try {
 			const res = await api<{ data: FormVersion[] }>(`/forms/${form.id}/versions`);
 			versions = res.data;
 			// Default: newest version that has responses, else the newest one.
-			selected = (res.data.find((v) => v.response_count > 0) ?? res.data[0])?.version ?? null;
+			// The version on air first: the newest one may be version B of an A/B test.
+			const answered = res.data.filter((v) => v.response_count > 0);
+			selected =
+				(answered.find((v) => v.version === form.published_version) ?? answered[0] ?? res.data[0])
+					?.version ?? null;
 			if (selected !== null) await loadMore();
 		} catch {
 			error = 'Não foi possível carregar as versões.';
@@ -210,6 +227,12 @@
 		Publique o formulário para começar a receber respostas.
 	</div>
 {:else}
+	{#if testRunning}
+		<p class="mb-3 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">
+			Há um teste A/B rodando. As respostas da versão B ficam na versão marcada “(versão B do
+			teste)”, na lista abaixo.
+		</p>
+	{/if}
 	<div class="mb-3 flex flex-wrap items-center gap-3 text-sm">
 		<label class="flex items-center gap-2 text-gray-700">
 			Versão
@@ -220,7 +243,11 @@
 			>
 				{#each versions as v (v.version)}
 					<option value={v.version}>
-						v{v.version}{v.version === form.published_version ? ' (atual)' : ''} · publicada em
+						v{v.version}{v.version === form.published_version
+							? ' (atual)'
+							: v.variant_b
+								? ' (versão B do teste)'
+								: ''} · publicada em
 						{dateTime.format(new Date(v.published_at))} · {v.response_count}
 						{v.response_count === 1 ? 'resposta' : 'respostas'}
 					</option>

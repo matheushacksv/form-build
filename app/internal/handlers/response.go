@@ -25,23 +25,23 @@ type responseRequest struct {
 	Meta any `json:"meta"`
 	// Tracking is Meta Pixel matching data (event_id, fbp, fbc, page URL); sent only by
 	// forms with a Pixel. Sanitized, never fails the submission.
-	Tracking any `json:"tracking"`
+	Tracking   any    `json:"tracking"`
+	Experiment string `json:"experiment"`
 }
 
 // SubmitResponse stores a public submission to a published form.
 func SubmitResponse(forms *repository.FormRepository, responses *repository.ResponseRepository, bookings *booking.Service, enqueue ...func(context.Context, string, string) error) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ctx := c.Request.Context()
-		live, err := forms.GetLiveVersion(ctx, c.Param("id"), 0)
-		if err != nil {
-			respondFormError(c, "submit response", err)
-			return
-		}
-
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxResponseBodyBytes)
 		var req responseRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid input"})
+			return
+		}
+		live, variant, err := forms.GetSubmissionVersion(ctx, c.Param("id"), req.Version, req.Experiment)
+		if err != nil {
+			respondFormError(c, "submit response", err)
 			return
 		}
 		if req.Version != 0 && req.Version != live.Version {
@@ -57,6 +57,11 @@ func SubmitResponse(forms *repository.FormRepository, responses *repository.Resp
 
 		resp := &models.Response{FormID: live.FormID, VersionID: live.ID, Answers: cleaned, Meta: models.SanitizeMeta(req.Meta),
 			Tracking: models.SanitizeTracking(req.Tracking, c.ClientIP(), c.Request.UserAgent())}
+		if variant != nil {
+			id := req.Experiment
+			resp.ExperimentID = &id
+			resp.Variant = variant
+		}
 		resp.Score = models.ComputeScore(live.Settings.Scoring, live.Fields, cleaned)
 		if err := responses.Create(ctx, resp); err != nil {
 			respondResponseError(c, "create response", err)

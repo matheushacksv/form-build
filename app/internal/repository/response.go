@@ -57,10 +57,10 @@ func (r *ResponseRepository) Create(ctx context.Context, resp *models.Response) 
 	}
 	err := r.pool.QueryRow(
 		ctx,
-		`INSERT INTO responses (form_id, version_id, answers, meta, tracking, score, score_level)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`INSERT INTO responses (form_id, version_id, answers, meta, tracking, score, score_level, experiment_id, variant)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING id, submitted_at`,
-		resp.FormID, resp.VersionID, resp.Answers, meta, tracking, scorePoints(resp.Score), scoreLevel(resp.Score),
+		resp.FormID, resp.VersionID, resp.Answers, meta, tracking, scorePoints(resp.Score), scoreLevel(resp.Score), resp.ExperimentID, resp.Variant,
 	).Scan(&resp.ID, &resp.SubmittedAt)
 	return mapError(err)
 }

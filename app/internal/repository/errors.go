@@ -12,9 +12,14 @@ var (
 	ErrEmailTaken = errors.New("email already registered")
 
 	// Publish/close state errors.
-	ErrFormEmpty        = errors.New("form has no fields")
-	ErrNothingToPublish = errors.New("form is already published with no changes")
-	ErrInvalidState     = errors.New("invalid status transition")
+	ErrFormEmpty         = errors.New("form has no fields")
+	ErrNothingToPublish  = errors.New("form is already published with no changes")
+	ErrInvalidState      = errors.New("invalid status transition")
+	ErrExperimentRunning = errors.New("experiment_running")
+	ErrVariantForm       = errors.New("variant_form")
+	ErrNotPublished      = errors.New("not_published")
+	ErrExperimentExists  = errors.New("experiment_exists")
+	ErrNoChanges         = errors.New("no_changes")
 )
 
 // mapError converts driver errors into repository sentinel errors.

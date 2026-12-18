@@ -17,12 +17,23 @@ func NewAnalyticsRepository(pool *pgxpool.Pool) *AnalyticsRepository {
 
 // RecordEvent stores an event; a repeat of the same (session, kind, step) is ignored.
 func (r *AnalyticsRepository) RecordEvent(ctx context.Context, formID string, e models.FormEvent) error {
+	return r.RecordExperimentEvent(ctx, formID, e, "", "")
+}
+
+// RecordExperimentEvent is RecordEvent for a visit that may belong to a running A/B test.
+// An unknown test or version is left out: it never makes the event fail.
+func (r *AnalyticsRepository) RecordExperimentEvent(ctx context.Context, formID string, e models.FormEvent, experiment, variant string) error {
+	if variant != models.VariantA && variant != models.VariantB {
+		experiment = ""
+	}
 	_, err := r.pool.Exec(
 		ctx,
-		`INSERT INTO form_events (form_id, session_id, kind, step_key)
-		VALUES ($1, $2, $3, $4)
+		`INSERT INTO form_events (form_id, session_id, kind, step_key, experiment_id, variant)
+		SELECT $1, $2, $3, $4, x.id, CASE WHEN x.id IS NOT NULL THEN $6::text END
+		FROM (SELECT 1) one
+		LEFT JOIN form_experiments x ON x.form_id = $1 AND x.id::text = $5::text AND x.status = 'running'
 		ON CONFLICT (form_id, session_id, kind, step_key) DO NOTHING`,
-		formID, e.SessionID, e.Kind, e.StepKey,
+		formID, e.SessionID, e.Kind, e.StepKey, experiment, variant,
 	)
 	return mapError(err)
 }

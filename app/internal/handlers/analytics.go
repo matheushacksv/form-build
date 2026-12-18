@@ -23,12 +23,23 @@ func TrackEvent(forms *repository.FormRepository, analytics *repository.Analytic
 		}
 
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxEventBodyBytes)
-		var ev models.FormEvent
-		if err := c.ShouldBindJSON(&ev); err != nil || ev.Validate() != nil {
+		var req struct {
+			SessionID  string `json:"session_id"`
+			Kind       string `json:"kind"`
+			StepKey    string `json:"step_key"`
+			Experiment string `json:"experiment"`
+			Variant    string `json:"variant"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid input"})
 			return
 		}
-		if err := analytics.RecordEvent(ctx, live.FormID, ev); err != nil {
+		ev := models.FormEvent{SessionID: req.SessionID, Kind: req.Kind, StepKey: req.StepKey}
+		if ev.Validate() != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid input"})
+			return
+		}
+		if err := analytics.RecordExperimentEvent(ctx, live.FormID, ev, req.Experiment, req.Variant); err != nil {
 			log.Printf("track event: %v", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 			return

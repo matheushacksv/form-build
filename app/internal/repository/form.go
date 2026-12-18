@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"form/internal/models"
+	"math/rand"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -17,7 +19,7 @@ const formSelect = `SELECT f.id, f.owner_id, f.company_id, f.title, f.descriptio
 		(v.id IS NOT NULL AND (v.title <> f.title OR v.description <> f.description
 			OR v.fields <> f.fields OR v.ending <> f.ending OR v.theme <> f.theme
 			OR v.welcome <> f.welcome OR v.settings <> f.settings OR v.endings <> f.endings)),
-		f.created_at, f.updated_at
+		f.created_at, f.updated_at, f.variant_of
 	FROM forms f
 	LEFT JOIN form_versions v ON v.form_id = f.id AND v.version = f.published_version`
 
@@ -34,11 +36,15 @@ func NewFormRepository(pool *pgxpool.Pool) *FormRepository {
 
 func scanForm(row pgx.Row) (*models.Form, error) {
 	f := &models.Form{}
+	var variantOf pgtype.Text
 	err := row.Scan(&f.ID, &f.OwnerID, &f.CompanyID, &f.Title, &f.Description, &f.Fields, &f.Ending,
 		&f.Theme, &f.Welcome, &f.Settings, &f.Endings, &f.Status,
-		&f.PublishedAt, &f.PublishedVersion, &f.HasUnpublishedChanges, &f.CreatedAt, &f.UpdatedAt)
+		&f.PublishedAt, &f.PublishedVersion, &f.HasUnpublishedChanges, &f.CreatedAt, &f.UpdatedAt, &variantOf)
 	if err != nil {
 		return nil, mapError(err)
+	}
+	if variantOf.Valid {
+		f.VariantOf = &variantOf.String
 	}
 	f.CheckProblems()
 	return f, nil
@@ -78,7 +84,7 @@ func (r *FormRepository) ListByCompany(ctx context.Context, companyID string, li
 			(SELECT count(*) FROM responses WHERE form_id = f.id), coalesce(u.name, ''), f.created_at, f.updated_at
 		FROM forms f
 		LEFT JOIN users u ON u.id = f.owner_id
-		WHERE f.company_id = $1
+		WHERE f.company_id = $1 AND f.variant_of IS NULL
 		ORDER BY f.created_at DESC, f.id DESC
 		LIMIT $2 OFFSET $3`,
 		companyID, limit, offset,
@@ -132,6 +138,9 @@ func (r *FormRepository) Publish(ctx context.Context, id, companyID string) (*mo
 	if err != nil {
 		return nil, err
 	}
+	if f.VariantOf != nil {
+		return nil, ErrVariantForm
+	}
 	if len(f.Fields) == 0 {
 		return nil, ErrFormEmpty
 	}
@@ -145,9 +154,16 @@ func (r *FormRepository) Publish(ctx context.Context, id, companyID string) (*mo
 	}
 
 	if needsVersion {
-		next := 1
-		if f.PublishedVersion != nil {
-			next = *f.PublishedVersion + 1
+		var next int
+		if err := tx.QueryRow(ctx, `SELECT coalesce(max(version), 0) + 1 FROM form_versions WHERE form_id = $1`, id).Scan(&next); err != nil {
+			return nil, err
+		}
+		var running bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM form_experiments WHERE form_id=$1 AND status='running')`, id).Scan(&running); err != nil {
+			return nil, err
+		}
+		if running {
+			return nil, ErrExperimentRunning
 		}
 		if _, err := tx.Exec(
 			ctx,
@@ -177,6 +193,13 @@ func (r *FormRepository) Publish(ctx context.Context, id, companyID string) (*mo
 
 // Close stops a published form from accepting responses.
 func (r *FormRepository) Close(ctx context.Context, id, companyID string) (*models.Form, error) {
+	f, err := r.Get(ctx, id, companyID)
+	if err != nil {
+		return nil, err
+	}
+	if f.VariantOf != nil {
+		return nil, ErrVariantForm
+	}
 	tag, err := r.pool.Exec(
 		ctx,
 		`UPDATE forms SET status = 'closed', updated_at = now()
@@ -209,11 +232,66 @@ func (r *FormRepository) GetLiveVersion(ctx context.Context, formID string, vers
 	))
 }
 
+// GetPublicVersion selects a version for a respondent and returns test metadata.
+func (r *FormRepository) GetPublicVersion(ctx context.Context, formID, ab string, draw func(int) int) (*models.FormVersion, *models.PublicExperiment, error) {
+	var id, variant string
+	var bversion, split int
+	err := r.pool.QueryRow(ctx, `SELECT e.id::text,e.b_version,e.split FROM form_experiments e JOIN forms f ON f.id=e.form_id WHERE f.id=$1 AND f.status='published' AND e.status='running'`, formID).Scan(&id, &bversion, &split)
+	if err != nil {
+		v, fallbackErr := r.GetLiveVersion(ctx, formID, 0)
+		return v, nil, fallbackErr
+	}
+	variant = ChooseExperimentVariant(ab, id, split, draw)
+	version := 0
+	if variant == models.VariantB {
+		version = bversion
+	}
+	v, e := r.GetLiveVersion(ctx, formID, version)
+	if e != nil {
+		return nil, nil, e
+	}
+	return v, &models.PublicExperiment{ID: id, Variant: variant}, nil
+}
+
+// ChooseExperimentVariant honors a sticky assignment or draws B by split percent.
+func ChooseExperimentVariant(ab, id string, split int, draw func(int) int) string {
+	if ab == id+".b" {
+		return models.VariantB
+	}
+	if ab == id+".a" {
+		return models.VariantA
+	}
+	if draw == nil {
+		draw = rand.Intn
+	}
+	if draw(100) < split {
+		return models.VariantB
+	}
+	return models.VariantA
+}
+
+// GetSubmissionVersion accepts a submitted B snapshot only during its test.
+func (r *FormRepository) GetSubmissionVersion(ctx context.Context, formID string, version int, experimentID string) (*models.FormVersion, *string, error) {
+	if experimentID == "" {
+		v, e := r.GetLiveVersion(ctx, formID, 0)
+		return v, nil, e
+	}
+	var variant string
+	var selected int
+	err := r.pool.QueryRow(ctx, `SELECT v.version,CASE WHEN v.version=e.b_version THEN 'b' ELSE 'a' END FROM forms f JOIN form_experiments e ON e.form_id=f.id AND e.status='running' AND e.id=$3 JOIN form_versions v ON v.form_id=f.id AND v.version=COALESCE(NULLIF($2,0),f.published_version) WHERE f.id=$1 AND f.status='published' AND v.version IN (f.published_version,e.b_version)`, formID, version, experimentID).Scan(&selected, &variant)
+	if err != nil { // The public submit path treats stale or unknown experiments as the published form.
+		v, e := r.GetLiveVersion(ctx, formID, 0)
+		return v, nil, e
+	}
+	v, e := r.GetLiveVersion(ctx, formID, selected)
+	return v, &variant, e
+}
+
 // ListVersions returns every published version of a form, newest first, with response counts.
 func (r *FormRepository) ListVersions(ctx context.Context, formID string) ([]models.FormVersion, error) {
 	rows, err := r.pool.Query(
 		ctx,
-		`SELECT `+versionColumns+`, (SELECT count(*) FROM responses WHERE version_id = v.id)
+		`SELECT `+versionColumns+`, (SELECT count(*) FROM responses WHERE version_id = v.id), EXISTS(SELECT 1 FROM form_experiments e WHERE e.form_id=v.form_id AND e.b_version=v.version)
 		FROM form_versions v
 		WHERE v.form_id = $1
 		ORDER BY v.version DESC`,
@@ -228,7 +306,7 @@ func (r *FormRepository) ListVersions(ctx context.Context, formID string) ([]mod
 	for rows.Next() {
 		var v models.FormVersion
 		if err := rows.Scan(&v.ID, &v.FormID, &v.Version, &v.Title, &v.Description, &v.Fields, &v.Ending,
-			&v.Theme, &v.Welcome, &v.Settings, &v.Endings, &v.PublishedAt, &v.ResponseCount); err != nil {
+			&v.Theme, &v.Welcome, &v.Settings, &v.Endings, &v.PublishedAt, &v.ResponseCount, &v.VariantB); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -260,6 +338,9 @@ func (r *FormRepository) Duplicate(ctx context.Context, id, companyID, userID st
 	src, err := scanForm(tx.QueryRow(ctx, formSelect+` WHERE f.id = $1 AND f.company_id = $2 FOR SHARE OF f`, id, companyID))
 	if err != nil {
 		return nil, err
+	}
+	if src.VariantOf != nil {
+		return nil, ErrVariantForm
 	}
 	cp := &models.Form{
 		OwnerID: &userID, CompanyID: companyID, Title: models.DuplicateTitle(src.Title), Description: src.Description,

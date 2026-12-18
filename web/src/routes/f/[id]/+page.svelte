@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { track } from '#lib/analytics.ts';
+	import { publicFormPath, rememberAb } from '#lib/ab.ts';
 	import { ApiError, api, apiPrefetched } from '#lib/api.ts';
 	import FormRunner from '#lib/components/FormRunner.svelte';
 	import ThemeFrame from '#lib/components/ThemeFrame.svelte';
@@ -31,15 +32,16 @@
 		const id = `${kind}:${stepKey}`;
 		if (sent[id]) return;
 		sent[id] = true;
-		track(form.id, kind, stepKey);
+		track(form.id, kind, stepKey, form.experiment);
 	}
 
 	$effect(() => {
 		const id = page.params.id;
 		if (!id) return;
-		apiPrefetched<PublicForm>(`/public/forms/${id}`)
+		apiPrefetched<PublicForm>(publicFormPath(id))
 			.then((f) => {
 				form = f;
+				rememberAb(f.id, f.experiment);
 				meta = loadMeta(f.id);
 				trackOnce('view');
 				if (f.meta_pixel_id) startPixel(f.meta_pixel_id);
@@ -75,6 +77,7 @@
 					body: JSON.stringify({
 						answers: buildSubmission(form.fields, answers),
 						version: form.version,
+						...(form.experiment ? { experiment: form.experiment.id } : {}),
 						meta,
 						tracking
 					})
@@ -101,7 +104,8 @@
 				// The owner published a new version while this page was open: load it and
 				// keep the answers that still apply.
 				try {
-					form = await api<PublicForm>(`/public/forms/${form.id}`);
+					form = await api<PublicForm>(publicFormPath(form.id));
+					rememberAb(form.id, form.experiment);
 					generalError = 'O formulário foi atualizado. Revise suas respostas e envie de novo.';
 				} catch {
 					generalError = 'Este formulário não está mais aceitando respostas.';

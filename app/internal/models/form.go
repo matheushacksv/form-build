@@ -9,7 +9,10 @@ type Form struct {
 	// OwnerID is who created the form (nil once they leave the company).
 	OwnerID *string `json:"owner_id"`
 	// CompanyID is the team that owns the form: every member can open it.
-	CompanyID   string  `json:"company_id"`
+	CompanyID string `json:"company_id"`
+	// VariantOf is set on the hidden form that holds version B of an A/B test: the form
+	// under test. Such a form is only edited, never listed, published or duplicated.
+	VariantOf   *string `json:"variant_of"`
 	Title       string  `json:"title"`
 	Description string  `json:"description"`
 	Fields      []Field `json:"fields"`
@@ -60,6 +63,8 @@ type FormVersion struct {
 	Endings       []EndingVariant `json:"endings"`
 	PublishedAt   time.Time       `json:"published_at"`
 	ResponseCount int             `json:"response_count"`
+	// VariantB marks a version that was version B of an A/B test.
+	VariantB bool `json:"variant_b"`
 }
 
 const (
@@ -86,6 +91,8 @@ type PublicForm struct {
 	// MetaEventName is the standard event both the Pixel and the API send (same name
 	// and event_id, so Meta deduplicates them).
 	MetaEventName string `json:"meta_event_name,omitempty"`
+	// Experiment is set while an A/B test runs.
+	Experiment *PublicExperiment `json:"experiment,omitempty"`
 }
 
 // FormSummary is the list view of a form, without its fields.

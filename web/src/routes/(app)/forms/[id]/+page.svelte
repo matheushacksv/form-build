@@ -4,7 +4,7 @@
 	const admin = $derived(viewer()?.role === 'admin');
 
 	import { confirmDialog, copyText, toast } from '#lib/feedback.svelte.ts';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -21,6 +21,7 @@
 	import FlowPanel from '#lib/components/builder/FlowPanel.svelte';
 	import FlowMap from '#lib/components/builder/FlowMap.svelte';
 	import FunnelTab from '#lib/components/builder/FunnelTab.svelte';
+	import ExperimentTab from '#lib/components/builder/ExperimentTab.svelte';
 	import ResponsesTab from '#lib/components/builder/ResponsesTab.svelte';
 	import IntegrationsTab from '#lib/components/builder/IntegrationsTab.svelte';
 	import SettingsEditor from '#lib/components/builder/SettingsEditor.svelte';
@@ -128,7 +129,13 @@
 	let loadError = $state('');
 	let saveState = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
 	let publishing = $state(false);
-	let tab = $state<'edit' | 'preview' | 'responses' | 'funnel' | 'integrations'>('edit');
+	let tab = $state<'edit' | 'preview' | 'responses' | 'funnel' | 'experiment' | 'integrations'>(
+		'edit'
+	);
+	// Hidden form that holds version B of a test: edited here, never published on its own.
+	let isVariant = $derived(!!form?.variant_of);
+	// Settings kept per form (booking, integrations) belong to the form under test.
+	let settingsId = $derived(form?.variant_of ?? form?.id ?? '');
 	let expandedKey = $state<string | null>(null);
 	let savedSnapshot = $state('');
 
@@ -215,8 +222,20 @@
 	$effect(() => {
 		const id = page.params.id;
 		if (!id) return;
+		// Going from a form to its version B (or back) reuses this page: start clean.
+		untrack(() => {
+			form = null;
+			loadError = '';
+			panel = null;
+			expandedKey = null;
+			previewScreen = 'form';
+			// ?tab=teste opens the A/B test tab (the way back from editing version B).
+			tab = page.url.searchParams.get('tab') === 'teste' ? 'experiment' : 'edit';
+		});
 		api<Form>(`/forms/${id}`)
-			.then(applyForm)
+			.then((f) => {
+				if (page.params.id === id) applyForm(f);
+			})
 			.catch((err: unknown) => {
 				loadError =
 					err instanceof ApiError && err.status === 404
@@ -224,6 +243,16 @@
 						: 'Não foi possível carregar o formulário.';
 			});
 	});
+
+	/** After a test ended with version B: load the new content so the old copy is never saved over it. */
+	async function reloadAfterTest(replaced: boolean) {
+		if (!replaced || !form) return;
+		try {
+			applyForm(await api<Form>(`/forms/${form.id}`));
+		} catch {
+			toast.error('O teste terminou, mas não foi possível recarregar. Atualize a página.');
+		}
+	}
 
 	// ---------- autosave ----------
 
@@ -734,6 +763,8 @@
 		} catch (err) {
 			if (err instanceof ApiError && err.message === 'form has no fields')
 				toast.error('Adicione ao menos uma pergunta antes de publicar.');
+			else if (err instanceof ApiError && err.message === 'experiment_running')
+				toast.error('Há um teste A/B rodando. Encerre o teste para publicar mudanças.');
 			else if (err instanceof ApiError && err.status === 422) {
 				form.problems = err.details;
 				showFirstProblem();
@@ -796,8 +827,11 @@
 				</span>
 			</div>
 
-			<div class="flex items-center gap-2">
-				<div class="mr-2 flex rounded-lg bg-gray-100 p-0.5 text-sm" role="tablist">
+			<div class="flex max-w-full flex-wrap items-center gap-2">
+				<div
+					class="mr-2 flex max-w-full overflow-x-auto rounded-lg bg-gray-100 p-0.5 text-sm whitespace-nowrap"
+					role="tablist"
+				>
 					<button
 						role="tab"
 						aria-selected={tab === 'edit' || tab === 'preview'}
@@ -808,34 +842,48 @@
 					>
 						Editar
 					</button>
-					<button
-						role="tab"
-						aria-selected={tab === 'responses'}
-						onclick={() => (tab = 'responses')}
-						class="rounded-md px-3 py-1 {tab === 'responses'
-							? 'bg-white shadow-sm'
-							: 'text-gray-600'}"
-					>
-						Respostas
-					</button>
-					<button
-						role="tab"
-						aria-selected={tab === 'funnel'}
-						onclick={() => (tab = 'funnel')}
-						class="rounded-md px-3 py-1 {tab === 'funnel' ? 'bg-white shadow-sm' : 'text-gray-600'}"
-					>
-						Funil
-					</button>
-					{#if admin}<button
+					{#if !isVariant}
+						<button
 							role="tab"
-							aria-selected={tab === 'integrations'}
-							onclick={() => (tab = 'integrations')}
-							class="rounded-md px-3 py-1 {tab === 'integrations'
+							aria-selected={tab === 'responses'}
+							onclick={() => (tab = 'responses')}
+							class="rounded-md px-3 py-1 {tab === 'responses'
 								? 'bg-white shadow-sm'
 								: 'text-gray-600'}"
 						>
-							Integrações
-						</button>{/if}
+							Respostas
+						</button>
+						<button
+							role="tab"
+							aria-selected={tab === 'funnel'}
+							onclick={() => (tab = 'funnel')}
+							class="rounded-md px-3 py-1 {tab === 'funnel'
+								? 'bg-white shadow-sm'
+								: 'text-gray-600'}"
+						>
+							Funil
+						</button>
+						<button
+							role="tab"
+							aria-selected={tab === 'experiment'}
+							onclick={() => (tab = 'experiment')}
+							class="rounded-md px-3 py-1 {tab === 'experiment'
+								? 'bg-white shadow-sm'
+								: 'text-gray-600'}"
+						>
+							Teste A/B
+						</button>
+						{#if admin}<button
+								role="tab"
+								aria-selected={tab === 'integrations'}
+								onclick={() => (tab = 'integrations')}
+								class="rounded-md px-3 py-1 {tab === 'integrations'
+									? 'bg-white shadow-sm'
+									: 'text-gray-600'}"
+							>
+								Integrações
+							</button>{/if}
+					{/if}
 				</div>
 
 				{#if problemCount > 0 && form.status !== 'closed'}
@@ -848,46 +896,70 @@
 					</button>
 				{/if}
 
-				<button
-					onclick={duplicateThisForm}
-					disabled={publishing}
-					class="rounded-lg px-2 py-1.5 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-50"
-				>
-					Duplicar
-				</button>
-
-				{#if form.status === 'draft'}
-					<button onclick={() => setStatus('publish')} disabled={publishing} class={primaryButton}>
-						Publicar
+				{#if !isVariant}
+					<button
+						onclick={duplicateThisForm}
+						disabled={publishing}
+						class="rounded-lg px-2 py-1.5 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-50"
+					>
+						Duplicar
 					</button>
-				{:else if form.status === 'published'}
-					{#if pendingChanges}
+
+					{#if form.status === 'draft'}
 						<button
 							onclick={() => setStatus('publish')}
 							disabled={publishing}
 							class={primaryButton}
 						>
-							Publicar alterações
+							Publicar
+						</button>
+					{:else if form.status === 'published'}
+						{#if pendingChanges}
+							<button
+								onclick={() => setStatus('publish')}
+								disabled={publishing}
+								class={primaryButton}
+							>
+								Publicar alterações
+							</button>
+						{/if}
+						<button
+							onclick={() => setStatus('close')}
+							disabled={publishing}
+							class="rounded-lg border border-amber-300 px-3 py-1.5 text-sm text-amber-800 hover:bg-amber-50 disabled:opacity-50"
+						>
+							Encerrar
+						</button>
+					{:else}
+						<button
+							onclick={() => setStatus('publish')}
+							disabled={publishing}
+							class={primaryButton}
+						>
+							{pendingChanges ? 'Reabrir com alterações' : 'Reabrir'}
 						</button>
 					{/if}
-					<button
-						onclick={() => setStatus('close')}
-						disabled={publishing}
-						class="rounded-lg border border-amber-300 px-3 py-1.5 text-sm text-amber-800 hover:bg-amber-50 disabled:opacity-50"
-					>
-						Encerrar
-					</button>
-				{:else}
-					<button onclick={() => setStatus('publish')} disabled={publishing} class={primaryButton}>
-						{pendingChanges ? 'Reabrir com alterações' : 'Reabrir'}
-					</button>
 				{/if}
 			</div>
 		</div>
 	</div>
 
 	<main class="mx-auto max-w-6xl px-4 py-6">
-		{#if form.status === 'published'}
+		{#if isVariant}
+			<div
+				class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+			>
+				<span class="font-medium">Você está editando a versão B de um teste.</span>
+				<!-- eslint-disable svelte/no-navigation-without-resolve -- resolve() plus a query -->
+				<a
+					href={`${resolve('/(app)/forms/[id]', { id: form.variant_of ?? '' })}?tab=teste`}
+					class="font-medium underline"
+				>
+					Voltar ao teste
+				</a>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
+			</div>
+		{:else if form.status === 'published'}
 			<div
 				class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm"
 			>
@@ -917,11 +989,17 @@
 			</p>
 		{/if}
 
-		{#if admin && tab === 'integrations'}
-			<IntegrationsTab formId={form.id} fields={cleanFields} />
-		{:else if tab === 'responses'}
+		{#if admin && tab === 'integrations' && !isVariant}
+			<IntegrationsTab formId={settingsId} fields={cleanFields} />
+		{:else if tab === 'experiment' && !isVariant}
+			<ExperimentTab
+				{form}
+				beforeFinish={async () => !dirty || (await save())}
+				onfinished={reloadAfterTest}
+			/>
+		{:else if tab === 'responses' && !isVariant}
 			<ResponsesTab {form} />
-		{:else if tab === 'funnel'}
+		{:else if tab === 'funnel' && !isVariant}
 			<FunnelTab {form} />
 		{:else}
 			<!-- Small screens switch between editor and preview (map view has its own preview button). -->
@@ -989,7 +1067,7 @@
 							<EndingFields
 								bind:ending
 								fields={cleanFields}
-								formId={form?.id ?? ''}
+								formId={settingsId}
 								scoring={settings.scoring}
 								errors={endingSplit.ending}
 							/>
@@ -1008,7 +1086,7 @@
 							<EndingFields
 								bind:ending={endings[idx].ending}
 								fields={cleanFields}
-								formId={form?.id ?? ''}
+								formId={settingsId}
 								scoring={settings.scoring}
 								errors={variantEndingErrors(variantProblems, idx)}
 							/>
@@ -1291,7 +1369,7 @@
 							bind:ending
 							bind:endings
 							fields={cleanFields}
-							formId={form.id}
+							formId={settingsId}
 							scoring={settings.scoring}
 							expanded={expandedKey === ENDING_KEY}
 							errors={endingSplit.ending}

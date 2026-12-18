@@ -13,6 +13,11 @@
 				var m = location.pathname.match(/^\/f\/([0-9a-fA-F-]{36})\/?$/);
 				if (!m) return;
 				var path = '/public/forms/' + m[1];
+				// Same version as the last visit during an A/B test (see lib/ab.ts).
+				try {
+					var ab = localStorage.getItem('fb-ab:' + m[1]);
+					if (ab && /^[0-9a-fA-F-]{36}\.[ab]$/.test(ab)) path += '?ab=' + encodeURIComponent(ab);
+				} catch (e) {}
 				var res = fetch('/api' + path, { priority: 'high' });
 				res.catch(function () {}); // unused or failed: the page retries with a normal request
 				window.__fbPrefetch = { path: path, res: res };
