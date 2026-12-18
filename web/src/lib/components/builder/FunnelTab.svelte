@@ -4,14 +4,15 @@
 		biggestLossSentence,
 		buildFunnel,
 		conversionRates,
-		formSteps,
 		funnelSummary,
 		hasData,
 		lossText,
 		segmentWidths,
-		type Analytics
+		type Analytics,
+		type FunnelStage
 	} from '#lib/analytics.ts';
 	import type { Form } from '#lib/forms.ts';
+	import { funnelSteps } from '#lib/funnel.ts';
 
 	let { form }: { form: Form } = $props();
 
@@ -43,7 +44,14 @@
 		return () => (stale = true);
 	});
 
-	let steps = $derived(formSteps(form.fields, form.settings?.layout === 'one_per_screen'));
+	let steps = $derived(
+		funnelSteps(
+			form.fields,
+			form.settings?.layout === 'one_per_screen',
+			form.ending ?? {},
+			form.endings ?? []
+		)
+	);
 	let stages = $derived(data ? buildFunnel(data, steps) : []);
 	let rates = $derived(data ? conversionRates(data) : null);
 	let widths = $derived(segmentWidths(stages));
@@ -64,6 +72,24 @@
 		const t = stages.length > 1 ? Math.round((i / (stages.length - 1)) * 100) : 0;
 		return `color-mix(in oklab, var(--color-brand-600, #17b867) ${100 - t}%, var(--color-brand-800, #286136) ${t}%)`;
 	}
+
+	// Both columns use these heights, so each segment lines up with its text.
+	const LINE = 24;
+	function height(s: FunnelStage): number {
+		if (!s.paths) return 80;
+		const lines = s.paths.reduce((n, p) => n + 1 + (p.steps.length > 1 ? p.steps.length : 0), 0);
+		return 80 + lines * LINE + 8;
+	}
+
+	const PATH_COLORS = [
+		'var(--color-brand-600)',
+		'var(--color-brand-800)',
+		'var(--color-brand-400)',
+		'var(--color-brand-900)',
+		'var(--color-brand-300)'
+	];
+	const pathColor = (p: { others?: boolean; count: number }, i: number) =>
+		p.others || p.count === 0 ? '#d1d5db' : PATH_COLORS[i % PATH_COLORS.length];
 </script>
 
 <div class="space-y-6">
@@ -134,13 +160,33 @@
 		>
 			<div class="funnel" role="img" aria-label={summary}>
 				{#each stages as s, i (s.id)}
-					<div class="h-20 w-full" style="clip-path: {shape(i)}; background: {tone(i)}"></div>
+					{#if s.paths}
+						<!-- The funnel splits: one strip per path, as wide as its share of people. -->
+						<div
+							class="flex w-full justify-center"
+							style="height: {height(s)}px; clip-path: {shape(i)}"
+						>
+							<div class="flex h-full gap-1 py-1" style="width: {widths[i]}%">
+								{#each s.paths as p, j (j)}
+									<div
+										class="h-full min-w-1"
+										style="flex: {p.count} 1 0; background: {pathColor(p, j)}"
+									></div>
+								{/each}
+							</div>
+						</div>
+					{:else}
+						<div
+							class="w-full"
+							style="height: {height(s)}px; clip-path: {shape(i)}; background: {tone(i)}"
+						></div>
+					{/if}
 				{/each}
 			</div>
 			<ol>
-				{#each stages as s, i (s.id)}
-					{@const loss = i > 0 ? lossText(stages[i - 1].count, s.count) : null}
-					<li class="relative flex h-20 flex-col justify-center">
+				{#each stages as s (s.id)}
+					{@const loss = s.from && lossText(s.from.count, s.count)}
+					<li class="relative flex flex-col justify-center" style="height: {height(s)}px">
 						{#if loss}
 							<span
 								class="absolute top-0 left-0 z-10 -translate-y-1/2 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums {s.worst
@@ -156,9 +202,36 @@
 						<span class="text-2xl leading-tight font-bold text-gray-900 tabular-nums">
 							{nf.format(s.count)}
 							<span class="text-sm font-medium text-gray-500">
-								· {pf.format(s.pctOfViews)}% dos visitantes
+								{#if s.paths && !s.from}passaram por aqui{:else}· {pf.format(s.pctOfViews)}%<span
+										class="hidden sm:inline"
+									>
+										&nbsp;dos visitantes
+									</span>{/if}
 							</span>
 						</span>
+						{#if s.paths}
+							<ul class="mt-1 text-sm text-gray-700">
+								{#each s.paths as p, j (j)}
+									<li class="flex h-6 items-center gap-2 {p.others ? 'text-gray-500' : ''}">
+										<span
+											aria-hidden="true"
+											class="size-2.5 shrink-0 rounded-full"
+											style="background: {pathColor(p, j)}"
+										></span>
+										<span class="truncate" title={p.label}>{p.label}</span>
+										<span class="font-semibold tabular-nums">{nf.format(p.count)}</span>
+									</li>
+									{#if p.steps.length > 1}
+										{#each p.steps as x, k (k)}
+											<li class="flex h-6 items-center gap-2 pl-5 text-xs text-gray-500">
+												<span class="truncate" title={x.label}>{x.label}</span>
+												<span class="tabular-nums">{nf.format(x.count)}</span>
+											</li>
+										{/each}
+									{/if}
+								{/each}
+							</ul>
+						{/if}
 					</li>
 				{/each}
 			</ol>

@@ -4,7 +4,6 @@ import {
 	buildFunnel,
 	conversionRates,
 	dropOff,
-	formSteps,
 	funnelSummary,
 	lossText,
 	segmentWidths,
@@ -14,7 +13,8 @@ import {
 	track,
 	type Analytics
 } from './analytics.ts';
-import type { Field } from './forms.ts';
+import type { Condition, Field } from './forms.ts';
+import { funnelSteps } from './funnel.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -46,7 +46,9 @@ const fields: Field[] = [
 	{ id: 'b', type: 'email', label: 'Email', required: false }
 ];
 
-describe('formSteps', () => {
+const formSteps = (f: Field[], one: boolean) => funnelSteps(f, one, {}, []);
+
+describe('funnelSteps', () => {
 	it('labels pages', () => {
 		expect(formSteps(fields, false)).toEqual([
 			{ key: '', label: 'Nome' },
@@ -207,5 +209,111 @@ describe('funnel presentation helpers', () => {
 		const t = funnelSummary(st(10, 5, [5], 2));
 		expect(t).toContain('Visualizaram: 10 (100% dos visitantes)');
 		expect(t).toContain('Enviaram: 2 (20% dos visitantes)');
+	});
+});
+
+describe('funnel with paths', () => {
+	const is = (value: string): Condition => ({
+		logic: 'all',
+		rules: [{ field: 'area', operator: 'equals', value }]
+	});
+	const page = (id: string, label: string, condition?: Condition): Field => ({
+		id,
+		type: 'page',
+		label,
+		required: false,
+		condition
+	});
+	const text = (id: string, condition?: Condition): Field => ({
+		id,
+		type: 'short_text',
+		label: id,
+		required: false,
+		condition
+	});
+	const area = (required: boolean): Field => ({
+		id: 'area',
+		type: 'single_choice',
+		label: 'Área',
+		required,
+		options: [
+			{ value: 'm', label: 'Marketing' },
+			{ value: 'g', label: 'Gestão' }
+		]
+	});
+	const form = (required = true) => [
+		area(required),
+		page('pm', 'Para o marketing', is('m')),
+		text('x'),
+		page('pg', 'Para a gestão', is('g')),
+		text('y'),
+		page('fim', 'Fim'),
+		text('z')
+	];
+	const data = (steps: Record<string, number>, submits: number): Analytics => ({
+		views: 10,
+		starts: 10,
+		submits,
+		steps: Object.entries(steps).map(([key, reached]) => ({ key, reached }))
+	});
+
+	it('taking one path is not giving up on the others', () => {
+		const f = buildFunnel(data({ '': 10, pg: 10, fim: 10 }, 10), formSteps(form(), false));
+		expect(f.map((s) => s.label)).toEqual([
+			'Visualizaram',
+			'Iniciaram',
+			'Área',
+			'Caminhos: Área',
+			'Fim',
+			'Enviaram'
+		]);
+		expect(f[3].count).toBe(10);
+		expect(f[3].paths?.map((p) => [p.label, p.count])).toEqual([
+			['Marketing', 0],
+			['Gestão', 10]
+		]);
+		expect(biggestLossSentence(f)).toBe('Ninguém desistiu no caminho 🎉');
+		expect(segmentWidths(f)).toEqual([100, 100, 100, 100, 100, 100]);
+	});
+
+	it('adds the paths up to find who left before and after them', () => {
+		const f = buildFunnel(data({ '': 10, pm: 3, pg: 5, fim: 4 }, 4), formSteps(form(), false));
+		expect(f[3].dropOff).toBe(20);
+		expect(f[4].dropOff).toBe(50);
+		expect(biggestLossSentence(f)).toContain('entre “Caminhos: Área” e “Fim”');
+	});
+
+	it('does not call it a loss when the paths can be skipped', () => {
+		const f = buildFunnel(data({ '': 10, pm: 1, pg: 2, fim: 9 }, 9), formSteps(form(false), false));
+		expect(f[3].dropOff).toBeNull();
+		expect(f[3].paths?.at(-1)).toMatchObject({ count: 7, others: true });
+		expect(f[4].from).toEqual({ label: 'Área', count: 10 });
+		expect(f[4].dropOff).toBe(10);
+		expect(segmentWidths(f)[3]).toBe(100);
+	});
+
+	it('a single question that depends on an answer works the same way', () => {
+		const steps = formSteps([area(true), text('x', is('m')), text('z')], true);
+		const f = buildFunnel(data({ ':area': 10, ':x': 2, ':z': 10 }, 10), steps);
+		expect(f[3].paths?.[0]).toMatchObject({ label: 'Se Área é igual a Marketing', count: 2 });
+		expect(f.every((s) => !s.dropOff)).toBe(true);
+	});
+
+	it('people who finish on their own path did not give up', () => {
+		const notM: Condition = {
+			logic: 'all',
+			rules: [{ field: 'area', operator: 'not_equals', value: 'm' }]
+		};
+		const fields = [
+			area(true),
+			page('pm', 'Para o marketing', is('m')),
+			text('x'),
+			page('fim', 'Fim', notM),
+			text('z')
+		];
+		const steps = funnelSteps(fields, false, {}, [{ condition: is('m'), ending: {} }]);
+		const f = buildFunnel(data({ '': 10, pm: 4, fim: 6 }, 10), steps);
+		expect(f.map((s) => s.id)).toEqual(['view', 'start', 'step:', 'step:pm', 'step:fim', 'submit']);
+		expect(f.every((s) => !s.dropOff)).toBe(true);
 	});
 });

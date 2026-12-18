@@ -1,4 +1,3 @@
-import { buildSteps } from './steps.ts';
 import { fieldTitle, isQuestion, type Field } from './forms.ts';
 
 export type EventKind = 'view' | 'start' | 'step';
@@ -76,15 +75,47 @@ export function track(
 	}
 }
 
+/** One of the alternative ways through a branch of the form. */
+export interface FunnelPath {
+	/** Who goes this way, e.g. the picked option. */
+	label: string;
+	steps: { key: string; label: string }[];
+	/** The path has its own final screen instead of joining the others again. */
+	ends: boolean;
+}
+
+/** A step everybody goes through or, with `paths`, a point where people split up. */
+export interface FunnelStep {
+	key: string;
+	label: string;
+	paths?: FunnelPath[];
+	/** Everybody who goes on takes one of the paths; otherwise some just skip them. */
+	everyone?: boolean;
+}
+
+export interface StagePath {
+	label: string;
+	count: number;
+	steps: { label: string; count: number }[];
+	/** The people who took none of the paths. */
+	others?: boolean;
+}
+
 export interface FunnelStage {
 	/** 'view' | 'start' | 'submit' or the step key prefixed with 'step:'. */
 	id: string;
 	label: string;
-	kind: 'view' | 'start' | 'step' | 'submit';
+	kind: 'view' | 'start' | 'step' | 'branch' | 'submit';
 	count: number;
+	/** The alternative paths of a branch, side by side. */
+	paths?: StagePath[];
+	/** People still on the way here; more than `count` when some skip the stage. */
+	onTheWay: number;
+	/** The stage the loss is measured from: the last one everybody here went through. */
+	from: { label: string; count: number } | null;
 	/** Share of views, 0-100 (0 when there are no views). */
 	pctOfViews: number;
-	/** Share lost since the previous stage, 0-100; null for the first stage. */
+	/** Share lost since `from`, 0-100; null when there is nothing to compare. */
 	dropOff: number | null;
 	/** Largest drop-off between steps (and into submit). */
 	worst: boolean;
@@ -109,43 +140,71 @@ export function stepLabel(step: { marker?: Field; questions: Field[] }, index: n
 	return text || `Etapa ${index + 1}`;
 }
 
-/** Ordered steps of a form with display labels, as the respondent walks them. */
-export function formSteps(
-	fields: Field[],
-	onePerScreen: boolean
-): { key: string; label: string }[] {
-	// Loading screens pass by themselves: nobody decides to leave there.
-	return buildSteps(fields, onePerScreen)
-		.filter((s) => !s.loading)
-		.map((s, i) => ({ key: s.key, label: stepLabel(s, i) }));
-}
-
 /**
- * Funnel rows: views, starts, each current step in form order, then submits.
- * Step keys the form no longer has are dropped; steps nobody reached count 0.
+ * Funnel rows: views, starts, each current step in form order, then submits. Alternative
+ * paths share one row: taking one of them is not giving up on the others. Step keys the
+ * form no longer has are dropped; steps nobody reached count 0.
  */
-export function buildFunnel(
-	data: Analytics,
-	steps: { key: string; label: string }[]
-): FunnelStage[] {
+export function buildFunnel(data: Analytics, steps: FunnelStep[]): FunnelStage[] {
 	const reached = new Map(data.steps.map((s) => [s.key, s.reached]));
-	const raw: Omit<FunnelStage, 'pctOfViews' | 'dropOff' | 'worst'>[] = [
-		{ id: 'view', label: 'Visualizaram', kind: 'view', count: data.views },
-		{ id: 'start', label: 'Iniciaram', kind: 'start', count: data.starts },
-		...steps.map((s) => ({
-			id: `step:${s.key}`,
-			label: s.label,
-			kind: 'step' as const,
-			count: reached.get(s.key) ?? 0
-		})),
-		{ id: 'submit', label: 'Enviaram', kind: 'submit', count: data.submits }
-	];
-	const stages: FunnelStage[] = raw.map((s, i) => ({
-		...s,
-		pctOfViews: percent(s.count, data.views),
-		dropOff: i === 0 ? null : dropOff(raw[i - 1].count, s.count),
-		worst: false
-	}));
+	const stages: FunnelStage[] = [];
+	let from: FunnelStage['from'] = null;
+	/** People who already reached the final screen of a path of their own. */
+	let finished = 0;
+
+	const add = (
+		stage: Pick<FunnelStage, 'id' | 'label' | 'kind' | 'count' | 'paths'>,
+		compare = true,
+		onTheWay = stage.count
+	) => {
+		const base = compare ? from : null;
+		stages.push({
+			...stage,
+			onTheWay,
+			from: base,
+			pctOfViews: percent(stage.count, data.views),
+			dropOff: base && dropOff(base.count, stage.count),
+			worst: false
+		});
+	};
+	const trunk = (id: string, label: string, kind: FunnelStage['kind'], count: number) => {
+		add({ id, label, kind, count });
+		from = { label, count };
+	};
+
+	trunk('view', 'Visualizaram', 'view', data.views);
+	trunk('start', 'Iniciaram', 'start', data.starts);
+	for (const s of steps) {
+		const id = `step:${s.key}`;
+		if (!s.paths) {
+			trunk(id, s.label, 'step', reached.get(s.key) ?? 0);
+			continue;
+		}
+		const before: number = from!.count;
+		const taken = s.paths.map((p) => {
+			const own = p.steps.map((x) => ({ label: x.label, count: reached.get(x.key) ?? 0 }));
+			return { label: p.label, ends: p.ends, count: own[0].count, steps: own };
+		});
+		const sum = (list: typeof taken) => list.reduce((n, p) => n + p.count, 0);
+		const count = sum(taken);
+		const paths: StagePath[] = taken.map(({ label, count, steps }) => ({ label, count, steps }));
+		const leaving = taken.filter((p) => p.ends);
+		finished += leaving.reduce((n, p) => n + p.steps[p.steps.length - 1].count, 0);
+		if (s.everyone) {
+			add({ id, label: s.label, kind: 'branch', count, paths });
+			from = { label: s.label, count: count - sum(leaving) };
+		} else {
+			// Who is missing here may have skipped it: the next step tells who left.
+			const others = Math.max(0, before - count);
+			if (others)
+				paths.push({ label: 'Não passaram por aqui', count: others, steps: [], others: true });
+			add({ id, label: s.label, kind: 'branch', count, paths }, false, Math.max(before, count));
+			from = { label: from!.label, count: Math.max(0, before - sum(leaving)) };
+		}
+	}
+	from = { label: from!.label, count: from!.count + finished };
+	trunk('submit', 'Enviaram', 'submit', data.submits);
+
 	// Worst point of the journey: biggest loss from a step (or into submit).
 	let worst = -1;
 	for (let i = 2; i < stages.length; i++) {
@@ -168,13 +227,14 @@ export function conversionRates(data: Analytics): { completion: number; startToS
 export const MIN_SEGMENT_WIDTH = 12;
 
 /**
- * Width (0-100) of each funnel segment: proportional to its share of views, never
+ * Width (0-100) of each funnel segment: proportional to the people still on the way, never
  * below `min`, and never wider than the segment above so the shape only narrows.
  */
 export function segmentWidths(stages: FunnelStage[], min = MIN_SEGMENT_WIDTH): number[] {
+	const views = stages[0]?.count ?? 0;
 	let prev = 100;
 	return stages.map((s) => {
-		const w = Math.min(prev, Math.max(min, Math.min(100, s.pctOfViews)));
+		const w = Math.min(prev, Math.max(min, Math.min(100, percent(s.onTheWay, views))));
 		prev = w;
 		return w;
 	});
@@ -202,9 +262,9 @@ export function lossText(prev: number, count: number): string | null {
  * when views > 0 and there was no loss anywhere. Null otherwise.
  */
 export function biggestLossSentence(stages: FunnelStage[]): string | null {
-	const i = stages.findIndex((s) => s.worst);
-	if (i > 0) {
-		return `Maior perda: entre “${stages[i - 1].label}” e “${stages[i].label}” — ${pctText(stages[i].dropOff ?? 0)}% desistem aqui.`;
+	const s = stages.find((x) => x.worst);
+	if (s?.from) {
+		return `Maior perda: entre “${s.from.label}” e “${s.label}” — ${pctText(s.dropOff ?? 0)}% desistem aqui.`;
 	}
 	const views = stages[0]?.count ?? 0;
 	if (views > 0 && stages.every((s) => !s.dropOff)) return 'Ninguém desistiu no caminho 🎉';
@@ -215,7 +275,8 @@ export function biggestLossSentence(stages: FunnelStage[]): string | null {
 export function funnelSummary(stages: FunnelStage[]): string {
 	const parts = stages.map(
 		(s) =>
-			`${s.label}: ${s.count.toLocaleString('pt-BR')} (${pctText(s.pctOfViews)}% dos visitantes)`
+			`${s.label}: ${s.count.toLocaleString('pt-BR')} (${pctText(s.pctOfViews)}% dos visitantes)` +
+			(s.paths?.map((p) => `, ${p.label}: ${p.count.toLocaleString('pt-BR')}`).join('') ?? '')
 	);
 	return `Funil de conversão. ${parts.join('; ')}.`;
 }
